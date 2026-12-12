@@ -3,6 +3,10 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { BusFront, CalendarClock, ClipboardList, MapPin, Plus, Printer, Users } from '@lucide/vue';
 import ConvoiRecu from '@/Components/convoi/ConvoiRecu.vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import CarteKpi from '@/Components/CarteKpi.vue';
+import Icone from '@/Components/Icone.vue';
+import PageEntete from '@/Components/PageEntete.vue';
+import { nombreFr } from '@/lib/montant';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
@@ -111,20 +115,20 @@ onMounted(async () => { await config.charger(); villes.value = await window.api.
 <template>
     <AppSidebarLayout titre="Convois">
     <div class="flex flex-col gap-6">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-            <div><h1 class="text-2xl font-bold">Convois</h1><p class="text-muted-foreground">Déplacements spéciaux et bordereaux passagers</p></div>
-            <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"><Input v-model="dateFiltre" type="date" class="sm:w-44" /><Button v-if="peutCreer" @click="ouvrirCreation"><Plus /> Créer un convoi</Button></div>
-        </div>
+        <PageEntete titre="Convois" description="Déplacements spéciaux et bordereaux passagers">
+            <Input v-model="dateFiltre" type="date" class="w-44 text-sm" />
+            <Button v-if="peutCreer" class="px-[18px] font-semibold" @click="ouvrirCreation"><Icone nom="add" :taille="20" />Créer un convoi</Button>
+        </PageEntete>
         <p v-if="erreur" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ erreur }}</p>
-        <div class="grid gap-3 sm:grid-cols-3">
-            <div class="rounded-lg border p-4"><BusFront class="mb-2 size-5 text-blue-600" /><p class="text-sm text-muted-foreground">Convois</p><strong class="text-2xl">{{ convois.length }}</strong></div>
-            <div class="rounded-lg border p-4"><Users class="mb-2 size-5 text-emerald-600" /><p class="text-sm text-muted-foreground">Places prévues</p><strong class="text-2xl">{{ totalPlaces }}</strong></div>
-            <div class="rounded-lg border p-4"><CalendarClock class="mb-2 size-5 text-amber-600" /><p class="text-sm text-muted-foreground">Montant fixé</p><strong class="text-2xl">{{ formatMontant(totalMontant) }}</strong></div>
+        <div class="grid gap-3.5" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
+            <CarteKpi libelle="Convois" note="de la date" :valeur="String(convois.length).padStart(2, '0')" />
+            <CarteKpi libelle="Places prévues" :valeur="totalPlaces" />
+            <CarteKpi libelle="Montant fixé" :valeur="nombreFr(totalMontant)" unite="FCFA" />
         </div>
         <div v-if="chargement" class="flex min-h-48 items-center justify-center gap-2 text-muted-foreground"><Spinner /> Chargement…</div>
-        <div v-else-if="convois.length === 0" class="rounded-lg border border-dashed p-10 text-center text-muted-foreground">Aucun convoi programmé pour cette date.</div>
+        <div v-else-if="convois.length === 0" class="rounded-[20px] border carte-douce border-dashed bg-card px-5 py-12 text-center text-sm text-muted-foreground" style="border-color: oklch(0.9 0 0)">Aucun convoi programmé pour cette date.</div>
         <div v-else class="grid gap-3">
-            <article v-for="convoi in convois" :key="convoi.uuid" class="grid gap-4 rounded-lg border p-4 shadow-sm md:grid-cols-[1.1fr_1.5fr_0.7fr_0.8fr_auto] md:items-center">
+            <article v-for="convoi in convois" :key="convoi.uuid" class="grid gap-4 rounded-[20px] border carte-douce bg-card px-5 py-4 md:grid-cols-[1.1fr_1.5fr_0.7fr_0.8fr_auto] md:items-center">
                 <div><p class="font-mono text-xs text-muted-foreground">{{ convoi.reference }}</p><strong>{{ formatDate(convoi.date_depart) }} à {{ convoi.heure_depart }}</strong></div>
                 <div><p class="flex items-center gap-1 font-semibold"><MapPin class="size-4 text-blue-600" /> {{ convoi.destination }}</p><p class="break-words text-sm text-muted-foreground">{{ convoi.precision_destination }}</p></div>
                 <div><p class="text-xs text-muted-foreground">Places</p><strong>{{ convoi.nombre_places }}</strong></div>

@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Bus, Plus, RefreshCw } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import Icone from '@/Components/Icone.vue';
+import PageEntete from '@/Components/PageEntete.vue';
 import VoyageForm from '@/Components/voyage/VoyageForm.vue';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -196,34 +198,25 @@ onUnmounted(() => {
 
 <template>
     <AppSidebarLayout titre="Voyages">
-        <div class="flex flex-col gap-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h1 class="flex items-center gap-2 text-xl font-semibold"><Bus class="size-5" /> Voyages</h1>
-                    <p class="text-[0.95rem] text-muted-foreground">Voyages programmés pour l'agence</p>
-                </div>
-
-                <!-- flex-wrap : sur les petits écrans, les boutons passent à
-                     la ligne au lieu de déborder du cadre. -->
-                <div class="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-                    <Input v-model="dateFiltre" type="date" class="w-44" />
-                    <Button variant="outline" :disabled="chargement || rafraichissementServeur" @click="actualiser">
-                        <RefreshCw :class="['size-4', (chargement || rafraichissementServeur) ? 'animate-spin' : '']" />
-                        {{ posteClient ? 'Actualiser depuis caisse' : 'Actualiser' }}
-                    </Button>
-                    <Button v-if="peutCreerVoyage" :disabled="!config.agence" @click="ouvrir">
-                        <Plus />
-                        Créer un voyage
-                    </Button>
-                </div>
-            </div>
+        <div class="flex flex-col gap-6">
+            <PageEntete titre="Voyages" description="Voyages programmés pour l'agence">
+                <Input v-model="dateFiltre" type="date" class="w-44 text-sm" />
+                <Button variant="outline" :disabled="chargement || rafraichissementServeur" @click="actualiser">
+                    <Icone nom="refresh" :taille="19" :class="(chargement || rafraichissementServeur) ? 'animate-spin' : ''" />
+                    {{ posteClient ? 'Actualiser depuis caisse' : 'Actualiser' }}
+                </Button>
+                <Button v-if="peutCreerVoyage" class="px-[18px] font-semibold" :disabled="!config.agence" @click="ouvrir">
+                    <Icone nom="add" :taille="20" />
+                    Créer un voyage
+                </Button>
+            </PageEntete>
 
             <p v-if="message" class="rounded-md bg-muted/50 px-4 py-3 text-sm text-muted-foreground">{{ message }}</p>
             <p v-if="erreur" class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">{{ erreur }}</p>
             <p v-if="erreurEdition" class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">{{ erreurEdition }}</p>
 
-            <div class="overflow-hidden rounded-lg border bg-card p-5 shadow-sm">
-                <p v-if="voyages.length === 0" class="rounded-md bg-muted/40 px-4 py-6 text-center text-[0.95rem] text-muted-foreground">Aucun voyage pour cette date.</p>
+            <div class="overflow-hidden rounded-[20px] border carte-douce bg-card tableau-charte" style="border-color: oklch(0.9 0 0)">
+                <p v-if="voyages.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">Aucun voyage pour cette date.</p>
 
                 <div v-else class="overflow-x-auto">
                 <table class="w-full text-[0.95rem]">

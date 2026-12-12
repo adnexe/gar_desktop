@@ -8,6 +8,7 @@ import { BootstrapService } from '../services/BootstrapService';
 import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { UserRepository } from '../repositories/UserRepository';
 import { eventBus } from './EventBus';
+import { CLE_SYNCHRO_ACTIVE, envoyerAvecReparationVoyage, synchroActive, VoyageRefuse } from './fileAttente';
 
 type LigneSync = {
     id: number;
@@ -77,6 +78,10 @@ export class SyncEngine {
         this.demarre = false;
     }
 
+    synchroActive(): boolean {
+        return synchroActive(this.config.obtenir(CLE_SYNCHRO_ACTIVE));
+    }
+
     planifier(delaiMs = 0): void {
         if (this.minuterie) {
             clearTimeout(this.minuterie);
@@ -123,6 +128,13 @@ export class SyncEngine {
                 }
             }
 
+            // Mode test / formation : rien ne part vers l'admin, les ventes restent
+            // dans la file et sur cette caisse. La licence et le catalogue, eux, restent
+            // vérifiés ci-dessus : la caisse continue de fonctionner normalement.
+            if (!this.synchroActive()) {
+                return;
+            }
+
             const token = this.config.obtenir('api_token');
             if (!token) {
                 return;
@@ -145,12 +157,19 @@ export class SyncEngine {
                 }
 
                 try {
-                    await envoyerOperationSync(token, operation);
+                    await this.envoyerAvecReparation(token, ligne, operation);
                     this.repo.marquerSynchronise(ligne.id);
                     if (ligne.entite === 'users') {
                         this.users.marquerActionSynchronisee(operation.payload);
                     }
                 } catch (erreur) {
+                    if (erreur instanceof VoyageRefuse) {
+                        // Rangée dans « Envois refusés » avec la vraie raison, au lieu de
+                        // tourner à vide en « voyage introuvable ».
+                        this.repo.marquerErreurDefinitive(ligne.id, erreur.message);
+                        continue;
+                    }
+
                     const decision = this.classerErreur(erreur);
 
                     if (decision.statut === 'definitive') {
@@ -211,10 +230,29 @@ export class SyncEngine {
             this.enCours = false;
             eventBus.emettre('sync:terminee');
 
-            if (this.repo.compterEnAttente() > 0) {
+            // Coupée, inutile de se réveiller toutes les 15 s pour ne rien faire.
+            if (this.synchroActive() && this.repo.compterEnAttente() > 0) {
                 this.planifier(15_000);
             }
         }
+    }
+
+    private envoyerAvecReparation(token: string, ligne: LigneSync, operation: OperationSyncApi): Promise<void> {
+        return envoyerAvecReparationVoyage(
+            {
+                envoyer: (op) => envoyerOperationSync(token, op as OperationSyncApi).then(() => undefined),
+                reponseHttp: (erreur) =>
+                    axios.isAxiosError(erreur)
+                        ? { statut: erreur.response?.status, message: (erreur.response?.data as { message?: string } | undefined)?.message }
+                        : null,
+                classer: (erreur) => this.classerErreur(erreur),
+                voyagePayload: (uuid) => this.voyagePayload(uuid),
+                posteClient: this.config.obtenir('reseau_mode') === 'client',
+            },
+            ligne.entite,
+            operation,
+            (message) => logger.warn(message),
+        );
     }
 
     private operationPour(ligne: LigneSync): OperationSyncApi | null {

@@ -2,10 +2,13 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { BriefcaseBusiness, ClipboardList, FileText, Package, Plus, Printer, Tag } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import Icone from '@/Components/Icone.vue';
+import { useLiensProfonds } from '@/composables/useLiensProfonds';
 import BagageForm from '@/Components/bagage/BagageForm.vue';
 import BagageRecu from '@/Components/bagage/BagageRecu.vue';
 import FinDeCaisseSimpleRecu from '@/Components/FinDeCaisseSimpleRecu.vue';
 import GestionLotsDialog from '@/Components/lots/GestionLotsDialog.vue';
+import ExporterVentesButton from '@/Components/ExporterVentesButton.vue';
 import RecupererVentesButton from '@/Components/RecupererVentesButton.vue';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -100,7 +103,12 @@ function onEnregistre(bagage: BagageDuJour) {
 }
 
 watch(dateFiltre, charger);
-onMounted(charger);
+useLiensProfonds({
+    charger,
+    nouveau: ouvrir,
+    finDeCaisse: () => ouvrirFinDeCaisse(),
+    voir: (uuid) => { const b = bagages.value.find((x) => x.uuid === uuid); if (b) return ouvrirDetails(b); },
+});
 
 const finDeCaisseOuvert = ref(false);
 const rapportFinDeCaisse = ref<RapportFinDeCaisseBagage | null>(null);
@@ -250,103 +258,90 @@ async function reimprimer(mode: 'recu' | 'talon') {
     }
 }
 
+const nombreFr = (n: number) => Math.round(n).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ');
+// Valeur déclarée en abrégé (« 230k ») dès 100 000, comme dans la maquette.
+const valeurCourte = (n: number) => (n >= 100_000 ? `${Math.round(n / 1000).toLocaleString('fr-FR')}k` : nombreFr(n));
 const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + ' FCFA';
 </script>
 
 <template>
     <AppSidebarLayout titre="Bagages">
-        <div class="flex flex-col gap-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h1 class="flex items-center gap-2 text-xl font-semibold"><Package class="size-5" /> Bagages</h1>
-                    <p class="text-[0.95rem] text-muted-foreground">Suivez les bagages du jour et enregistrez-en un nouveau</p>
+        <div class="flex flex-col gap-6">
+            <div class="flex flex-wrap items-end gap-5 pt-4">
+                <div class="flex flex-[1_0_auto] flex-col gap-2">
+                    <h1 class="m-0 text-5xl font-normal leading-none tracking-[-0.025em]">Bagages</h1>
+                    <span class="text-[15px] text-muted-foreground">Enregistrer et suivre les bagages</span>
                 </div>
 
                 <!-- flex-wrap : sur les petits écrans (postes de bureau), les
                      boutons passent à la ligne au lieu de déborder du cadre. -->
-                <div class="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-                    <Input v-model="dateFiltre" type="date" class="h-10 w-44 text-base" />
+                <div class="flex flex-wrap items-center gap-2">
+                    <Input v-model="dateFiltre" type="date" class="w-44 text-sm" />
                     <RecupererVentesButton section="bagage" :date="dateFiltre" @recupere="charger" />
+                    <ExporterVentesButton module="bagages" :date="dateFiltre" :user-id="userIdFiltre" />
                     <Button variant="outline" :disabled="!session.agenceId || !session.userId" @click="lotsOuvert = true">
-                        <FileText />
+                        <Icone nom="description" :taille="19" />
                         Bordereaux
                     </Button>
                     <Button variant="outline" :disabled="!session.agenceId" @click="ouvrirFinDeCaisse">
-                        <ClipboardList />
+                        <Icone nom="point_of_sale" :taille="19" />
                         Fin de caisse
                     </Button>
-                    <Button :disabled="!session.agenceId" @click="ouvrir">
-                        <Plus />
+                    <Button class="px-[18px] font-semibold" :disabled="!session.agenceId" @click="ouvrir">
+                        <Icone nom="add" :taille="20" />
                         Enregistrer un bagage
                     </Button>
                 </div>
             </div>
 
-            <section class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div class="rounded-lg border border-violet-200/70 bg-card p-4 shadow-sm dark:border-violet-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Bagages</p>
-                        <span class="rounded-md bg-violet-500/10 p-2 text-violet-600 dark:text-violet-300">
-                            <Package class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ bagages.length }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">{{ dateFiltre === aujourdhui() ? "Aujourd'hui" : dateFiltre }}</p>
+            <section class="grid gap-3.5" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
+                <div class="flex flex-col gap-3.5 rounded-[20px] border carte-douce bg-card px-[22px] py-5" style="border-color: oklch(0.9 0 0)">
+                    <div class="flex justify-between text-sm text-muted-foreground"><span>Bagages</span><span>{{ dateFiltre === aujourdhui() ? "aujourd'hui" : dateFiltre }}</span></div>
+                    <div class="flex items-baseline gap-2"><span class="text-[52px] font-bold leading-[1.05] tracking-[-0.02em]">{{ String(bagages.length).padStart(2, '0') }}</span></div>
                 </div>
-
-                <div class="rounded-lg border border-emerald-200/70 bg-card p-4 shadow-sm dark:border-emerald-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Montant total</p>
-                        <span class="rounded-md bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-300">
-                            <BriefcaseBusiness class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ formatMontant(totalDuJour) }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Montant encaissé</p>
+                <div class="flex flex-col gap-3.5 rounded-[20px] border carte-douce bg-card px-[22px] py-5" style="border-color: oklch(0.9 0 0)">
+                    <div class="flex justify-between text-sm text-muted-foreground"><span>Montant encaissé</span></div>
+                    <div class="flex items-baseline gap-2"><span class="text-[52px] font-bold leading-[1.05] tracking-[-0.02em]">{{ nombreFr(totalDuJour) }}</span><span class="text-sm text-muted-foreground">FCFA</span></div>
                 </div>
-
-                <div class="rounded-lg border border-amber-200/80 bg-card p-4 shadow-sm dark:border-amber-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Valeur déclarée</p>
-                        <span class="rounded-md bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300">
-                            <Tag class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ formatMontant(valeurDuJour) }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Valeur déclarée, non encaissée</p>
+                <div class="flex flex-col gap-3.5 rounded-[20px] border carte-douce bg-card px-[22px] py-5" style="border-color: oklch(0.9 0 0)">
+                    <div class="flex justify-between text-sm text-muted-foreground"><span>Valeur déclarée</span><span>non encaissée</span></div>
+                    <div class="flex items-baseline gap-2"><span class="text-[52px] font-bold leading-[1.05] tracking-[-0.02em]">{{ valeurCourte(valeurDuJour) }}</span><span class="text-sm text-muted-foreground">FCFA</span></div>
                 </div>
             </section>
 
-            <div class="overflow-hidden rounded-lg border bg-card p-5 shadow-sm">
-                <Input v-model="recherche" placeholder="Rechercher : n° bagage, n° ticket, client, téléphone…" class="mb-3 h-10 max-w-md text-base" />
+            <div class="overflow-hidden rounded-[20px] border carte-douce bg-card" style="border-color: oklch(0.9 0 0)">
+                <div class="border-b px-5 py-4" style="border-color: oklch(0.93 0 0)">
+                    <label class="flex h-[42px] max-w-[440px] items-center gap-2.5 rounded-full border bg-card px-3.5" style="border-color: oklch(0.9 0 0)">
+                        <Icone nom="search" :taille="19" class="text-muted-foreground" />
+                        <input v-model="recherche" class="min-w-0 flex-1 border-none bg-transparent text-sm outline-none" placeholder="N° bagage, n° ticket, client, téléphone…">
+                    </label>
+                </div>
 
-                <p v-if="bagagesAffiches.length === 0" class="rounded-md bg-muted/40 px-4 py-6 text-center text-[0.95rem] text-muted-foreground">{{ recherche ? 'Aucun résultat pour cette recherche.' : 'Aucun bagage pour cette date.' }}</p>
-
-                <div v-else class="overflow-x-auto">
-                <table class="w-full text-[0.95rem]">
-                    <thead class="bg-muted/40">
-                        <tr class="border-b text-left text-muted-foreground">
-                            <th class="px-3 py-3 font-medium">Heure</th>
-                            <th class="px-3 py-3 font-medium">N°</th>
-                            <th class="px-3 py-3 font-medium">Ticket lié</th>
-                            <th class="px-3 py-3 font-medium">Destination</th>
-                            <th class="px-3 py-3 font-medium">Description</th>
-                            <th class="px-3 py-3 text-right font-medium">Valeur déclarée</th>
-                            <th class="px-3 py-3 text-right font-medium">Montant</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr v-for="b in bagagesAffiches" :key="b.uuid" class="cursor-pointer border-b last:border-0 hover:bg-muted/30" title="Voir les détails" @click="ouvrirDetails(b)">
-                            <td class="px-3 py-3">{{ b.heure }}</td>
-                            <td class="px-3 py-3 font-mono">{{ b.numero_bagage }}</td>
-                            <td class="px-3 py-3">{{ b.numero_ticket ?? '—' }}</td>
-                            <td class="px-3 py-3">{{ b.destination ?? '—' }}</td>
-                            <td class="px-3 py-3">{{ b.description ?? '—' }}</td>
-                            <td class="px-3 py-3 text-right">{{ b.valeur !== null ? formatMontant(b.valeur) : '—' }}</td>
-                            <td class="px-3 py-3 text-right font-semibold">{{ formatMontant(b.montant) }}</td>
-                        </tr>
-                    </tbody>
-                </table>
+                <div class="overflow-x-auto">
+                    <div class="min-w-[780px]">
+                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 110px 1.4fr 1fr 1fr 120px 120px">
+                            <span>N° bagage</span><span>Client</span><span>Destination</span><span>Description</span><span class="text-right">Montant</span><span>Statut</span>
+                        </div>
+                        <div
+                            v-for="b in bagagesAffiches"
+                            :key="b.uuid"
+                            class="grid cursor-pointer items-center gap-4 border-t px-5 py-3.5 text-sm hover:bg-muted/50"
+                            style="grid-template-columns: 110px 1.4fr 1fr 1fr 120px 120px; border-color: oklch(0.93 0 0)"
+                            title="Voir les détails"
+                            @click="ouvrirDetails(b)"
+                        >
+                            <span class="font-mono text-[13px]">{{ b.numero_bagage }}</span>
+                            <span class="flex min-w-0 flex-col gap-0.5">
+                                <span class="truncate font-medium">{{ b.client ?? 'Sans nom' }}</span>
+                                <span class="truncate text-[12.5px] text-muted-foreground">{{ [b.heure.slice(0, 5), b.client_telephone, b.numero_ticket ? `Ticket ${b.numero_ticket}` : 'Sans ticket'].filter(Boolean).join(' · ') }}</span>
+                            </span>
+                            <span class="truncate">{{ b.destination ?? '—' }}</span>
+                            <span class="truncate">{{ b.description ?? '—' }}</span>
+                            <span class="text-right font-mono text-[13px]">{{ nombreFr(b.montant) }} F</span>
+                            <span><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px]"><span class="size-1.5 rounded-full" style="background: var(--etat-ok)" />Payé</span></span>
+                        </div>
+                        <div v-if="bagagesAffiches.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">{{ recherche ? 'Aucun bagage pour cette recherche.' : 'Aucun bagage pour cette date.' }}</div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -432,7 +427,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                 </DialogHeader>
                 <div v-if="bagageDetails" class="space-y-4">
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div class="rounded-xl border p-4">
+                        <div class="rounded-[20px] border carte-douce p-4">
                             <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Client</p>
                             <p class="text-base font-semibold">{{ bagageDetails.client ?? 'Client anonyme' }}</p>
                             <p v-if="bagageDetails.client_telephone" class="text-sm text-muted-foreground">{{ bagageDetails.client_telephone }}</p>
@@ -442,14 +437,14 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                                 <span v-if="bagageDetails.numero_place" class="font-medium"> · Place {{ bagageDetails.numero_place }}</span>
                             </p>
                         </div>
-                        <div class="rounded-xl border p-4">
+                        <div class="rounded-[20px] border carte-douce p-4">
                             <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Trajet</p>
                             <p class="text-base font-semibold">{{ bagageDetails.destination ?? 'Destination non renseignée' }}</p>
                             <p class="text-sm text-muted-foreground">{{ bagageDetails.voyage ? `Voyage du ${bagageDetails.voyage}` : 'Aucun voyage précis' }}</p>
                         </div>
                     </div>
 
-                    <div class="rounded-xl border p-4">
+                    <div class="rounded-[20px] border carte-douce p-4">
                         <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Bagage</p>
                         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <div>
@@ -468,7 +463,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                         </div>
                     </div>
 
-                    <div class="flex items-center justify-between rounded-xl border bg-muted/30 px-4 py-3">
+                    <div class="flex items-center justify-between rounded-[20px] border carte-douce bg-muted/30 px-4 py-3">
                         <span class="font-medium">Montant payé</span>
                         <span class="text-2xl font-bold">{{ formatMontant(bagageDetails.montant) }}</span>
                     </div>

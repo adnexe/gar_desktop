@@ -2,6 +2,8 @@
 import { onMounted, ref } from 'vue';
 import { Car, RefreshCw } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import Icone from '@/Components/Icone.vue';
+import PageEntete from '@/Components/PageEntete.vue';
 import { Button } from '@/Components/ui/button';
 import { useConfigStore } from '@/Stores/config';
 
@@ -94,28 +96,21 @@ onMounted(() => {
 
 <template>
     <AppSidebarLayout titre="Véhicules">
-        <div class="space-y-5">
-            <section class="rounded-lg border bg-card p-5 shadow-sm">
-                <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                    <div>
-                        <h1 class="flex items-center gap-2 text-xl font-semibold"><Car class="size-5" /> Véhicules</h1>
-                        <p class="mt-1 text-[0.95rem] text-muted-foreground">Véhicules disponibles dans le référentiel local.</p>
-                    </div>
-
-                    <Button type="button" variant="outline" :disabled="actualisation || chargement" @click="actualiser">
-                        <RefreshCw :class="['size-4', (actualisation || chargement) ? 'animate-spin text-primary' : '']" />
-                        {{ actualisation ? 'Actualisation...' : 'Actualiser' }}
-                    </Button>
-                </div>
-            </section>
+        <div class="flex flex-col gap-6">
+            <PageEntete titre="Véhicules" description="Véhicules disponibles dans le référentiel local">
+                <Button type="button" variant="outline" :disabled="actualisation || chargement" @click="actualiser">
+                    <Icone nom="refresh" :taille="19" :class="(actualisation || chargement) ? 'animate-spin' : ''" />
+                    {{ actualisation ? 'Actualisation...' : 'Actualiser' }}
+                </Button>
+            </PageEntete>
 
             <p v-if="message" class="rounded-md bg-muted/50 px-4 py-3 text-sm text-muted-foreground">{{ message }}</p>
             <p v-if="avertissement" class="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-700">{{ avertissement }}</p>
             <p v-if="erreur" class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">{{ erreur }}</p>
 
-            <section class="overflow-hidden rounded-lg border bg-card p-5 shadow-sm">
-                <p v-if="chargement" class="rounded-md bg-muted/40 px-4 py-6 text-center text-[0.95rem] text-muted-foreground">Chargement des véhicules...</p>
-                <p v-else-if="vehicules.length === 0" class="rounded-md bg-muted/40 px-4 py-6 text-center text-[0.95rem] text-muted-foreground">Aucun véhicule synchronisé.</p>
+            <section class="overflow-hidden rounded-[20px] border carte-douce bg-card tableau-charte" style="border-color: oklch(0.9 0 0)">
+                <p v-if="chargement" class="px-5 py-12 text-center text-sm text-muted-foreground">Chargement des véhicules...</p>
+                <p v-else-if="vehicules.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">Aucun véhicule synchronisé.</p>
 
                 <div v-else class="overflow-x-auto">
                 <table class="w-full text-[0.95rem]">

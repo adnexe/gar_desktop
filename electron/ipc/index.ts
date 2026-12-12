@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { execFile } from 'node:child_process';
 import { recupererDepuisAdmin, consulterTicketsRecuperes, type RecoveryRequest } from '../services/RecoveryService';
 import { profilConnecte, modifierMotDePasse, type ModificationMotDePasse } from '../services/ProfileService';
@@ -9,6 +9,8 @@ import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { posteSuiviService } from '../services/PosteSuiviService';
+import { construireExport, type DemandeExport } from '../services/ExportService';
+import { UserRepository } from '../repositories/UserRepository';
 import { ConvoiController } from '../controllers/ConvoiController';
 // pdf-to-printer est en CommonJS : import par défaut obligatoire (main en ESM).
 import pdfToPrinter from 'pdf-to-printer';
@@ -502,6 +504,10 @@ export function enregistrerIpc(): void {
     gerer('config:configurer', ConfigController.configurer);
     gerer('config:actualiser', ConfigController.actualiser);
     gerer('config:synchroniserMaintenant', ConfigController.synchroniserMaintenant);
+    gerer('config:synchroEtat', ConfigController.synchroEtat);
+    gerer('config:definirSynchro', ConfigController.definirSynchro);
+    gerer('config:navigationMode', ConfigController.navigationMode);
+    gerer('config:definirNavigationMode', ConfigController.definirNavigationMode);
     gerer('config:recupererDepuisAdmin', (params: RecoveryRequest) => recupererDepuisAdmin(params, () => utilisateurConnecteId !== null && utilisateurConnecteId === params?.userId));
     gerer('config:ticketsRecuperes', (params: { date: string; userId: number; voyageId?: number | null }) => {
         if (!utilisateurConnecteId || utilisateurConnecteId !== params?.userId) throw new Error('Connectez-vous avec un compte super administrateur.');
@@ -559,6 +565,49 @@ export function enregistrerIpc(): void {
     gerer('vente:ventesDuJour', VenteController.ventesDuJour);
     gerer('vente:finDeCaisse', VenteController.finDeCaisse);
     gerer('vente:voyagesFinDeCaisse', VenteController.voyagesFinDeCaisse);
+
+    // Export tableur de ce que l'écran affiche. Passe par ipcMain.handle
+    // directement, et non par `gerer` : la boîte d'enregistrement doit
+    // s'ouvrir sur la fenêtre qui a cliqué, et un poste client exporte sa
+    // propre base — rien à relayer vers la caisse serveur.
+    ipcMain.handle('export:ventes', async (event, demande: DemandeExport) => {
+        try {
+            // L'export sort toute la base d'une journée, identifiants compris :
+            // il est réservé au super administrateur. Le contrôle est fait ICI
+            // et pas seulement sur le bouton — cacher un bouton n'empêche
+            // personne d'appeler le canal.
+            const acteur = utilisateurConnecteId ? new UserRepository().gestionnaire(utilisateurConnecteId) : null;
+            if (!acteur || acteur.role !== 'super_admin') {
+                throw new Error('Export réservé au super administrateur connecté.');
+            }
+
+            const { nomFichier, contenu, lignes } = construireExport(demande);
+
+            if (lignes === 0) {
+                return { ok: false, motif: 'vide' as const };
+            }
+
+            const fenetre = BrowserWindow.fromWebContents(event.sender);
+            const choix = await dialog.showSaveDialog(fenetre ?? undefined as never, {
+                title: 'Enregistrer l’export',
+                defaultPath: join(app.getPath('downloads'), nomFichier),
+                filters: [{ name: 'Classeur Excel', extensions: ['xls'] }],
+            });
+
+            if (choix.canceled || !choix.filePath) {
+                return { ok: false, motif: 'annule' as const };
+            }
+
+            // BOM UTF-8 : sans lui Excel sous Windows affiche « Bouaké » en
+            // « BouakÃ© ».
+            await writeFile(choix.filePath, '\ufeff' + contenu, 'utf8');
+
+            return { ok: true, chemin: choix.filePath, lignes };
+        } catch (erreur) {
+            logger.error('IPC export:ventes a échoué', erreur);
+            throw erreur;
+        }
+    });
 
     const imprimerDepuisRenderer = async (event: IpcMainInvokeEvent, hauteurMm?: number) => {
         const fenetre = BrowserWindow.fromWebContents(event.sender);

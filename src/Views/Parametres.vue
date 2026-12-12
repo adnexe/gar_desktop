@@ -2,11 +2,13 @@
 import { computed, onMounted, ref } from 'vue';
 import { CalendarDays, Globe, LoaderCircle, Monitor, Power, Printer, RefreshCw, Save, Server, SlidersHorizontal, TriangleAlert, Trash2, Wifi } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import PageEntete from '@/Components/PageEntete.vue';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import { useConfigStore } from '@/Stores/config';
 import { useSessionStore } from '@/Stores/session';
+import { useSynchroStore } from '@/Stores/synchro';
 import { appliquerCalibrationImpression, CALIBRATION_IMPRESSION_DEFAUT, normaliserCalibrationImpression, type CalibrationImpression } from '@/lib/calibrationImpression';
 import { sommeMontants } from '@/lib/montant';
 
@@ -39,6 +41,8 @@ type ImprimanteLocale = {
 
 const config = useConfigStore();
 const session = useSessionStore();
+const synchro = useSynchroStore();
+const changementSynchro = ref(false);
 const reseau = ref<ReseauLocal | null>(null);
 const roleMachine = ref<ModeReseau>('client');
 const imprimantes = ref<ImprimanteLocale[]>([]);
@@ -290,7 +294,7 @@ onMounted(() => {
 });
 
 async function initialiser() {
-    await Promise.all([chargerReseau(), chargerImprimantes(), chargerCalibrationImpression(), chargerEnvoisRefuses(), config.charger(), chargerAdresseAdmin()]);
+    await Promise.all([chargerReseau(), chargerImprimantes(), chargerCalibrationImpression(), chargerEnvoisRefuses(), config.charger(), chargerAdresseAdmin(), synchro.charger()]);
 }
 
 async function chargerCalibrationImpression() {
@@ -547,8 +551,12 @@ async function nettoyerDonneesTest() {
         return;
     }
 
+    await synchro.charger();
+    const avertissementReel = synchro.active && (synchro.enAttente > 0 || synchro.refuses > 0)
+        ? `\n\nATTENTION : la synchronisation est ACTIVE et ${(synchro.enAttente + synchro.refuses).toLocaleString('fr-FR')} opération(s) ne sont pas arrivées à l'admin. Ce sont peut-être de VRAIES ventes, définitivement perdues si vous continuez.`
+        : '';
     const confirmer = window.confirm(
-        'Supprimer les données de test de cette machine ? Les voyages, tickets, bagages, courriers, clients et éléments en attente de synchronisation seront supprimés. La licence, la configuration, les agents, les utilisateurs et le catalogue seront conservés.',
+        `Supprimer les données de test de cette machine ? Les voyages, tickets, bagages, courriers, clients et éléments en attente de synchronisation seront supprimés. La licence, la configuration, les agents, les utilisateurs et le catalogue seront conservés.${avertissementReel}`,
     );
     if (!confirmer) return;
 
@@ -571,6 +579,49 @@ async function nettoyerDonneesTest() {
 // Force un cycle de synchro tout de suite au lieu d'attendre le déclenchement
 // automatique (toutes les 30s s'il y a des éléments en attente) — utile après
 // une coupure réseau, ou pour vérifier que la file n'est pas bloquée.
+// Interrupteur « Synchronisation » : coupée pendant les tests et la formation pour que
+// rien ne remonte vers l'admin. Les deux sens demandent confirmation, car les deux
+// peuvent coûter cher : couper laisse de vraies ventes sur la caisse, réactiver envoie
+// tout ce qui s'est accumulé — données de test comprises.
+async function basculerSynchro() {
+    if (!estSuperAdmin.value || !session.userId || changementSynchro.value) return;
+
+    await synchro.charger();
+    const reactiver = !synchro.active;
+
+    if (reactiver) {
+        const attente = synchro.enAttente;
+        const confirmer = window.confirm(
+            attente > 0
+                ? `Réactiver la synchronisation ?\n\n${attente.toLocaleString('fr-FR')} opération(s) gardée(s) sur cette caisse vont être ENVOYÉES à l'admin.\n\nSi ce sont des données de test, annulez, puis utilisez d'abord « Nettoyer les données de test ».`
+                : 'Réactiver la synchronisation ? Les ventes de cette caisse remonteront de nouveau vers l\'admin.',
+        );
+        if (!confirmer) return;
+    } else {
+        const confirmer = window.confirm(
+            `Désactiver la synchronisation (mode test / formation) ?\n\nTant qu'elle est coupée, AUCUNE vente de cette caisse ne remonte vers l'admin, y compris les vraies.${
+                synchro.enAttente > 0 ? `\n\n${synchro.enAttente.toLocaleString('fr-FR')} opération(s) déjà en attente resteront sur cette caisse : envoyez-les d'abord si ce sont de vraies ventes.` : ''
+            }\n\nPensez à la réactiver après les tests.`,
+        );
+        if (!confirmer) return;
+    }
+
+    changementSynchro.value = true;
+    erreur.value = '';
+    message.value = '';
+
+    try {
+        await synchro.definir(reactiver, session.userId);
+        message.value = reactiver
+            ? 'Synchronisation réactivée : les ventes remontent de nouveau vers l\'admin.'
+            : 'Synchronisation désactivée : mode test. Plus rien ne remonte vers l\'admin.';
+    } catch (e) {
+        erreur.value = messageErreur(e, 'Impossible de modifier la synchronisation.');
+    } finally {
+        changementSynchro.value = false;
+    }
+}
+
 async function synchroniserMaintenant() {
     synchroEnCours.value = true;
     erreur.value = '';
@@ -580,6 +631,11 @@ async function synchroniserMaintenant() {
     try {
         const resultat = await window.api.config.synchroniserMaintenant();
         await chargerEnvoisRefuses();
+
+        if (resultat.desactivee) {
+            message.value = 'La synchronisation est désactivée (mode test) : rien n\'a été envoyé à l\'admin.';
+            return;
+        }
 
         // « enAttente: 0 » ne veut PAS dire « tout est remonté » : un envoi
         // refusé quitte la file sans être jamais arrivé chez admin. Annoncer
@@ -651,6 +707,7 @@ async function resetComplet() {
 <template>
     <AppSidebarLayout titre="Paramètres">
         <div class="mx-auto max-w-5xl space-y-5">
+            <PageEntete titre="Paramètres" description="Connexion à admin, réseau local, impression et maintenance de ce poste" />
             <section class="border-b pb-5">
                 <div class="mb-4 flex items-center gap-3">
                     <Globe class="size-5 shrink-0 text-sky-600" />
@@ -671,11 +728,11 @@ async function resetComplet() {
                 <p v-if="erreurAdresseAdmin" role="alert" class="mt-3 text-sm text-destructive">{{ erreurAdresseAdmin }}</p>
                 <p v-if="messageAdresseAdmin" role="status" class="mt-3 text-sm text-emerald-700 dark:text-emerald-400">{{ messageAdresseAdmin }}</p>
             </section>
-            <section class="rounded-lg border bg-card p-5 shadow-sm">
+            <section class="rounded-[20px] border carte-douce bg-card p-5 shadow-sm">
                 <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                     <div>
                         <p class="text-sm text-muted-foreground">Réseau local gare</p>
-                        <h1 class="mt-1 text-xl font-semibold">{{ libelleMode }}</h1>
+                        <h2 class="mt-1 text-xl font-semibold">{{ libelleMode }}</h2>
                         <p v-if="reseau?.agence" class="mt-1 text-sm text-muted-foreground">{{ reseau.agence }}</p>
                     </div>
 
@@ -697,7 +754,7 @@ async function resetComplet() {
                 </div>
             </section>
 
-            <section class="rounded-lg border bg-card p-5 shadow-sm">
+            <section class="rounded-[20px] border carte-douce bg-card p-5 shadow-sm">
                 <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div class="flex min-w-0 items-start gap-3">
                         <div class="rounded-md bg-muted p-2">
@@ -732,7 +789,7 @@ async function resetComplet() {
                 </div>
             </section>
 
-            <section class="rounded-lg border bg-card p-5 shadow-sm">
+            <section class="rounded-[20px] border carte-douce bg-card p-5 shadow-sm">
                 <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div class="flex min-w-0 items-start gap-3">
                         <div class="rounded-md bg-muted p-2">
@@ -790,7 +847,7 @@ async function resetComplet() {
                     </p>
                 </div>
 
-                <div class="mt-4 rounded-lg border bg-muted/20 p-4">
+                <div class="mt-4 rounded-[20px] border carte-douce bg-muted/20 p-4">
                     <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                         <div class="flex items-start gap-3">
                             <div class="rounded-md bg-background p-2 shadow-sm">
@@ -850,7 +907,7 @@ async function resetComplet() {
                 <p v-if="erreurImpression" class="mt-3 rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">{{ erreurImpression }}</p>
             </section>
 
-            <section class="space-y-5 rounded-lg border bg-card p-5 shadow-sm">
+            <section class="space-y-5 rounded-[20px] border carte-douce bg-card p-5 shadow-sm">
                 <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                     <div>
                         <p class="text-sm text-muted-foreground">Rôle de cette machine</p>
@@ -865,7 +922,7 @@ async function resetComplet() {
                     <button
                         type="button"
                         :class="[
-                            'rounded-lg border p-4 text-left transition',
+                            'rounded-[20px] border carte-douce p-4 text-left transition',
                             roleMachine === 'serveur' ? 'border-primary bg-primary/5 shadow-sm' : 'bg-background hover:bg-muted/30',
                         ]"
                         @click="roleMachine = 'serveur'"
@@ -881,7 +938,7 @@ async function resetComplet() {
                     <button
                         type="button"
                         :class="[
-                            'rounded-lg border p-4 text-left transition',
+                            'rounded-[20px] border carte-douce p-4 text-left transition',
                             roleMachine === 'client' ? 'border-primary bg-primary/5 shadow-sm' : 'bg-background hover:bg-muted/30',
                         ]"
                         @click="roleMachine = 'client'"
@@ -897,7 +954,7 @@ async function resetComplet() {
                     <button
                         type="button"
                         :class="[
-                            'rounded-lg border p-4 text-left transition',
+                            'rounded-[20px] border carte-douce p-4 text-left transition',
                             roleMachine === 'autonome' ? 'border-primary bg-primary/5 shadow-sm' : 'bg-background hover:bg-muted/30',
                         ]"
                         @click="roleMachine = 'autonome'"
@@ -911,7 +968,7 @@ async function resetComplet() {
                     </button>
                 </div>
 
-                <div v-else class="rounded-lg border bg-muted/20 p-4">
+                <div v-else class="rounded-[20px] border carte-douce bg-muted/20 p-4">
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <p class="font-semibold">{{ libelleMode }}</p>
@@ -963,7 +1020,7 @@ async function resetComplet() {
                     </div>
                 </div>
 
-                <div v-if="estSuperAdmin && roleMachine === 'serveur'" class="space-y-4 rounded-lg border bg-muted/20 p-4">
+                <div v-if="estSuperAdmin && roleMachine === 'serveur'" class="space-y-4 rounded-[20px] border carte-douce bg-muted/20 p-4">
                     <div class="flex items-start gap-3">
                         <div class="rounded-md bg-background p-2">
                             <Server class="size-5 text-muted-foreground" />
@@ -1016,7 +1073,7 @@ async function resetComplet() {
                     </div>
                 </div>
 
-                <div v-if="estSuperAdmin && roleMachine === 'client'" class="space-y-4 rounded-lg border bg-muted/20 p-4">
+                <div v-if="estSuperAdmin && roleMachine === 'client'" class="space-y-4 rounded-[20px] border carte-douce bg-muted/20 p-4">
                     <div class="flex items-start gap-3">
                         <div class="rounded-md bg-background p-2">
                             <Wifi class="size-5 text-muted-foreground" />
@@ -1058,7 +1115,7 @@ async function resetComplet() {
                     </div>
                 </div>
 
-                <div v-if="estSuperAdmin && roleMachine === 'autonome'" class="flex flex-col gap-3 rounded-lg border bg-muted/20 p-4 md:flex-row md:items-center md:justify-between">
+                <div v-if="estSuperAdmin && roleMachine === 'autonome'" class="flex flex-col gap-3 rounded-[20px] border carte-douce bg-muted/20 p-4 md:flex-row md:items-center md:justify-between">
                     <div class="flex items-start gap-3">
                         <div class="rounded-md bg-background p-2">
                             <Monitor class="size-5 text-muted-foreground" />
@@ -1078,7 +1135,7 @@ async function resetComplet() {
                     </Button>
                 </div>
 
-                <div v-if="!estSuperAdmin && clientOn" class="flex flex-col gap-3 rounded-lg border bg-muted/20 p-4 md:flex-row md:items-center md:justify-between">
+                <div v-if="!estSuperAdmin && clientOn" class="flex flex-col gap-3 rounded-[20px] border carte-douce bg-muted/20 p-4 md:flex-row md:items-center md:justify-between">
                     <div class="min-w-0">
                         <p class="font-semibold">Données caisse serveur</p>
                         <p class="truncate text-sm text-muted-foreground">{{ serveurUrl || 'Adresse serveur non définie' }}</p>
@@ -1090,7 +1147,7 @@ async function resetComplet() {
                 </div>
             </section>
 
-            <section v-if="estSuperAdmin" class="rounded-lg border border-destructive/20 bg-card p-5 shadow-sm">
+            <section v-if="estSuperAdmin" class="rounded-[20px] border carte-douce border-destructive/20 bg-card p-5 shadow-sm">
                 <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                     <div class="flex min-w-0 items-start gap-3">
                         <div class="rounded-md bg-destructive/10 p-2">
@@ -1124,10 +1181,52 @@ async function resetComplet() {
                         </div>
                     </div>
 
-                    <Button type="button" variant="outline" :disabled="synchroEnCours" @click="synchroniserMaintenant">
+                    <Button type="button" variant="outline" :disabled="synchroEnCours || !synchro.active" @click="synchroniserMaintenant">
                         <RefreshCw :class="['size-4', synchroEnCours ? 'icone-tourne' : '']" />
                         {{ synchroEnCours ? 'Synchronisation...' : 'Synchroniser vers admin' }}
                     </Button>
+                </div>
+
+                <!-- Interrupteur : coupe tout envoi vers admin pendant les tests et la formation,
+                     pour ne pas salir la base de production. Actif par défaut. -->
+                <div class="mt-4 flex flex-col gap-4 border-t pt-4 md:flex-row md:items-center md:justify-between">
+                    <div class="flex min-w-0 items-start gap-3">
+                        <div :class="['rounded-md p-2', synchro.active ? 'bg-emerald-500/10' : 'bg-destructive/10']">
+                            <Power :class="['size-5', synchro.active ? 'text-emerald-600' : 'text-destructive']" />
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="text-base font-semibold">Envoi des ventes vers admin</h2>
+                            <p class="mt-1 text-sm text-muted-foreground">
+                                <template v-if="synchro.active">
+                                    Actif : chaque vente remonte vers admin. Désactivez-le pour des tests ou une formation, afin que rien ne remonte.
+                                </template>
+                                <template v-else>
+                                    <strong class="text-destructive">Désactivé (mode test).</strong>
+                                    Rien ne remonte vers admin. Une fois les essais terminés : « Nettoyer les données de test » ci-dessus, puis réactivez.
+                                </template>
+                            </p>
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        role="switch"
+                        :aria-checked="synchro.active"
+                        aria-label="Envoi des ventes vers admin"
+                        :disabled="changementSynchro"
+                        :class="[
+                            'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                            synchro.active ? 'bg-emerald-600' : 'bg-destructive',
+                        ]"
+                        @click="basculerSynchro"
+                    >
+                        <span
+                            :class="[
+                                'inline-block size-5 rounded-full bg-white shadow transition-transform',
+                                synchro.active ? 'translate-x-6' : 'translate-x-1',
+                            ]"
+                        />
+                    </button>
                 </div>
 
                 <!-- Envois qu'admin a refusés pour de bon. Ils ont quitté la

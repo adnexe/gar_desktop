@@ -502,7 +502,7 @@ onBeforeUnmount(annulerTemporisateurScanner);
                         Aucun lot enregistré pour cette date.
                     </p>
                     <div v-else class="space-y-3">
-                        <article v-for="lot in lots" :key="lot.uuid" class="rounded-lg border bg-card p-4 shadow-sm">
+                        <article v-for="lot in lots" :key="lot.uuid" class="rounded-[14px] border carte-douce bg-card p-4 shadow-sm">
                             <div class="flex flex-wrap items-start justify-between gap-3">
                                 <div class="min-w-0">
                                     <div class="flex flex-wrap items-center gap-2">
@@ -541,7 +541,7 @@ onBeforeUnmount(annulerTemporisateurScanner);
 
                 <template v-else>
                     <div class="space-y-5">
-                        <div class="rounded-lg border border-sky-200 bg-sky-50/60 p-4 dark:border-sky-900 dark:bg-sky-950/20">
+                        <div class="rounded-[14px] border carte-douce border-sky-200 bg-sky-50/60 p-4 dark:border-sky-900 dark:bg-sky-950/20">
                             <div class="mb-3 flex items-center gap-2">
                                 <ScanBarcode class="size-5 text-sky-700 dark:text-sky-300" />
                                 <label for="lot-code-barres" class="font-semibold">Lecture du code-barres</label>
@@ -593,7 +593,7 @@ onBeforeUnmount(annulerTemporisateurScanner);
                                     </SelectItem>
                                 </SelectContent>
                             </Select>
-                            <div v-if="groupes.length === 0" class="mt-3 rounded-lg border border-dashed bg-muted/20 px-4 py-5 text-center">
+                            <div v-if="groupes.length === 0" class="mt-3 rounded-[14px] border carte-douce border-dashed bg-muted/20 px-4 py-5 text-center">
                                 <p class="font-medium">Aucun élément disponible pour un nouveau lot.</p>
                                 <p v-if="totalElementsDansLots > 0" class="mt-1 text-sm text-muted-foreground">
                                     {{ totalElementsDansLots }} élément(s) de cette date sont déjà affectés aux lots enregistrés.
@@ -607,8 +607,8 @@ onBeforeUnmount(annulerTemporisateurScanner);
                             </div>
                         </div>
 
-                        <div v-if="elementsDuGroupe.length" class="overflow-hidden rounded-lg border">
-                            <div class="flex items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3">
+                        <div v-if="elementsDuGroupe.length" class="overflow-hidden rounded-[14px] border carte-douce">
+                            <div class="flex items-center justify-between gap-3 rounded-t-[13px] border-b bg-muted/30 px-4 py-3">
                                 <label class="flex cursor-pointer items-center gap-2 text-sm font-medium">
                                     <Checkbox :model-value="toutSelectionne" @update:model-value="selectionnerTout" />
                                     Tout sélectionner
@@ -650,12 +650,12 @@ onBeforeUnmount(annulerTemporisateurScanner);
             </DialogHeader>
             <div v-if="lotDetails" class="space-y-4">
                 <p v-if="erreurDetails" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ erreurDetails }}</p>
-                <div class="grid grid-cols-1 gap-3 rounded-lg border p-4 sm:grid-cols-3">
+                <div class="grid grid-cols-1 gap-3 rounded-[14px] border carte-douce p-4 sm:grid-cols-3">
                     <div><p class="text-xs text-muted-foreground uppercase">Destination</p><p class="font-semibold">{{ lotDetails.destination }}</p></div>
                     <div><p class="text-xs text-muted-foreground uppercase">Acheminement</p><p class="font-semibold">{{ libelleAcheminement(lotDetails) }}</p></div>
                     <div><p class="text-xs text-muted-foreground uppercase">Statut</p><Badge variant="outline" :class="couleurStatut(lotDetails.statut)">{{ statutLibelle[lotDetails.statut] }}</Badge></div>
                 </div>
-                <div class="overflow-x-auto rounded-lg border">
+                <div class="overflow-x-auto rounded-[14px] border carte-douce">
                     <table class="w-full text-sm">
                         <thead class="bg-muted/40"><tr><th v-if="lotDetails.statut === 'en_preparation'" class="w-10 px-3 py-2"><span class="sr-only">Sélection</span></th><th class="px-3 py-2 text-left">N°</th><th class="px-3 py-2 text-left">Client / destinataire</th><th class="px-3 py-2 text-left">Contenu</th><th class="px-3 py-2 text-right">Montant</th></tr></thead>
                         <tbody v-if="lotDetails.type !== 'bagage'">

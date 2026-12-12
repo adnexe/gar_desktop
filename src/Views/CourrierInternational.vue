@@ -2,10 +2,15 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Boxes, BriefcaseBusiness, ClipboardList, Globe2, Package, Plus, Printer, Send } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import CarteKpi from '@/Components/CarteKpi.vue';
+import Icone from '@/Components/Icone.vue';
+import PageEntete from '@/Components/PageEntete.vue';
+import { useLiensProfonds } from '@/composables/useLiensProfonds';
 import CourrierInternationalForm from '@/Components/courrier-international/CourrierInternationalForm.vue';
 import CourrierRecu from '@/Components/courrier/CourrierRecu.vue';
 import FinDeCaisseSimpleRecu from '@/Components/FinDeCaisseSimpleRecu.vue';
 import GestionLotsDialog from '@/Components/lots/GestionLotsDialog.vue';
+import ExporterVentesButton from '@/Components/ExporterVentesButton.vue';
 import RecupererVentesButton from '@/Components/RecupererVentesButton.vue';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -26,7 +31,7 @@ import { useConfigStore } from '@/Stores/config';
 import { useSessionStore } from '@/Stores/session';
 import type { CourrierInternationalDuJour } from '@/types/courrier-international';
 import { creerProtectionChargement, insererEnTeteSansDoublon } from '@/lib/listeTransactions';
-import { sommeMontants } from '@/lib/montant';
+import { nombreFr, sommeMontants } from '@/lib/montant';
 
 type RapportDestination = { destination: string; nombre_courriers: number; nombre_colis: number; montant_total: number; valeur_colis: number };
 type RapportFinDeCaisse = {
@@ -110,7 +115,12 @@ function onEnregistre(courrier: CourrierInternationalDuJour) {
 }
 
 watch(dateFiltre, charger);
-onMounted(charger);
+useLiensProfonds({
+    charger,
+    nouveau: ouvrir,
+    finDeCaisse: () => ouvrirFinDeCaisse(),
+    voir: (uuid) => { const c = courriers.value.find((x) => x.uuid === uuid); if (c) return ouvrirDetails(c); },
+});
 
 const finDeCaisseOuvert = ref(false);
 const rapportFinDeCaisse = ref<RapportFinDeCaisse | null>(null);
@@ -238,100 +248,56 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
 
 <template>
     <AppSidebarLayout titre="Courrier international">
-        <div class="flex flex-col gap-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h1 class="flex items-center gap-2 text-xl font-semibold"><Globe2 class="size-5" /> Courrier international</h1>
-                    <p class="text-sm text-muted-foreground">Suivez les envois internationaux et imprimez les reçus.</p>
+        <div class="flex flex-col gap-6">
+            <PageEntete titre="Courrier international" description="Suivre les envois hors Côte d'Ivoire et imprimer les reçus">
+                <Input v-model="dateFiltre" type="date" class="w-44 text-sm" />
+                <RecupererVentesButton section="courrier_international" :date="dateFiltre" @recupere="charger" />
+                <ExporterVentesButton module="courriers_internationaux" :date="dateFiltre" :user-id="userIdFiltre" />
+                <Button variant="outline" @click="lotsOuvert = true"><Icone nom="description" :taille="19" />Bordereaux</Button>
+                <Button variant="outline" @click="ouvrirFinDeCaisse"><Icone nom="point_of_sale" :taille="19" />Fin de caisse</Button>
+                <Button class="px-[18px] font-semibold" @click="ouvrir"><Icone nom="add" :taille="20" />Nouvel envoi</Button>
+            </PageEntete>
+
+            <section class="grid gap-3.5" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
+                <CarteKpi libelle="Envois" :note="dateFiltre === aujourdhui() ? &quot;aujourd'hui&quot; : dateFiltre" :valeur="String(courriers.length).padStart(2, '0')" />
+                <CarteKpi libelle="Frais encaissés" note="frais d'expédition" :valeur="nombreFr(totalDuJour)" unite="FCFA" />
+                <CarteKpi libelle="Valeur déclarée" note="base remboursement / perte" :valeur="nombreFr(valeurDuJour)" unite="FCFA" />
+            </section>
+
+            <div class="overflow-hidden rounded-[20px] border carte-douce bg-card" style="border-color: oklch(0.9 0 0)">
+                <div class="border-b px-5 py-4" style="border-color: oklch(0.93 0 0)">
+                    <label class="flex h-[42px] max-w-[440px] items-center gap-2.5 rounded-full border bg-card px-3.5" style="border-color: oklch(0.9 0 0)">
+                        <Icone nom="search" :taille="19" class="text-muted-foreground" />
+                        <input v-model="recherche" class="min-w-0 flex-1 border-none bg-transparent text-sm outline-none" placeholder="N° courrier, destination, client, téléphone…">
+                    </label>
                 </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <Input v-model="dateFiltre" type="date" class="h-10 w-44" />
-                    <RecupererVentesButton section="courrier_international" :date="dateFiltre" @recupere="charger" />
-                    <Button variant="outline" @click="lotsOuvert = true">
-                        <Boxes />
-                        Bordereaux
-                    </Button>
-                    <Button variant="outline" @click="ouvrirFinDeCaisse">
-                        <ClipboardList />
-                        Fin de caisse
-                    </Button>
-                    <Button @click="ouvrir">
-                        <Plus />
-                        Nouvel envoi
-                    </Button>
+                <div class="overflow-x-auto">
+                    <div class="min-w-[780px]">
+                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 110px 1.4fr 1fr 1fr 130px 120px">
+                            <span>N° courrier</span><span>Destinataire</span><span>Destination</span><span>Valeur</span><span class="text-right">Frais</span><span>Statut</span>
+                        </div>
+                        <div
+                            v-for="c in courriersAffiches"
+                            :key="c.uuid"
+                            class="grid cursor-pointer items-center gap-4 border-t px-5 py-3.5 text-sm hover:bg-muted/50"
+                            style="grid-template-columns: 110px 1.4fr 1fr 1fr 130px 120px; border-color: oklch(0.93 0 0)"
+                            title="Voir les détails"
+                            @click="ouvrirDetails(c)"
+                        >
+                            <span class="font-mono text-[13px]">{{ c.numero_courrier }}</span>
+                            <span class="flex min-w-0 flex-col gap-0.5">
+                                <span class="truncate font-medium">{{ c.destinataire }}</span>
+                                <span class="truncate text-[12.5px] text-muted-foreground">{{ [c.heure.slice(0, 5), c.destinataire_telephone].filter(Boolean).join(' · ') }}</span>
+                            </span>
+                            <span class="truncate">{{ c.destination }}</span>
+                            <span class="truncate font-mono text-[13px]">{{ nombreFr(c.valeur_colis) }} F</span>
+                            <span class="text-right font-mono text-[13px]">{{ nombreFr(c.montant_total) }} F</span>
+                            <span><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px]"><span class="size-1.5 rounded-full" style="background: var(--etat-ok)" />Payé</span></span>
+                        </div>
+                        <div v-if="courriersAffiches.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">{{ recherche ? 'Aucun résultat pour cette recherche.' : 'Aucun courrier international pour cette date.' }}</div>
+                    </div>
                 </div>
             </div>
-
-            <section class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div class="rounded-lg border border-sky-200/70 bg-card p-4 shadow-sm dark:border-sky-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Frais encaissés</p>
-                        <span class="rounded-md bg-sky-500/10 p-2 text-sky-600"><BriefcaseBusiness class="size-5" /></span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ formatMontant(totalDuJour) }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Données de la date sélectionnée</p>
-                </div>
-                <div class="rounded-lg border border-emerald-200/70 bg-card p-4 shadow-sm dark:border-emerald-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Envois</p>
-                        <span class="rounded-md bg-emerald-500/10 p-2 text-emerald-600"><Send class="size-5" /></span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ courriers.length }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Courriers enregistrés</p>
-                </div>
-                <div class="rounded-lg border border-amber-200/80 bg-card p-4 shadow-sm dark:border-amber-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Valeur déclarée</p>
-                        <span class="rounded-md bg-amber-500/10 p-2 text-amber-600"><Package class="size-5" /></span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ formatMontant(valeurDuJour) }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Base remboursement/perte</p>
-                </div>
-            </section>
-
-            <section class="rounded-xl border bg-card p-4 shadow-sm">
-                <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <h2 class="flex items-center gap-2 text-base font-semibold"><Send class="size-5" /> Envois du jour</h2>
-                    <p class="text-lg font-semibold">Total : {{ formatMontant(totalDuJour) }}</p>
-                </div>
-                <Input v-model="recherche" placeholder="Rechercher : n° courrier, destination, client, téléphone..." class="mb-4 h-10 max-w-xl" />
-
-                <p v-if="courriersAffiches.length === 0" class="py-6 text-sm text-muted-foreground">
-                    Aucun courrier international enregistré pour cette date.
-                </p>
-                <div v-else class="overflow-x-auto">
-                    <table class="w-full min-w-[760px] text-sm">
-                        <thead>
-                            <tr class="border-b text-left text-muted-foreground">
-                                <th class="py-2 font-medium">Heure</th>
-                                <th class="py-2 font-medium">N° courrier</th>
-                                <th class="py-2 font-medium">Destination</th>
-                                <th class="py-2 font-medium">Destinataire</th>
-                                <th class="py-2 text-right font-medium">Valeur</th>
-                                <th class="py-2 text-right font-medium">Frais</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr
-                                v-for="c in courriersAffiches"
-                                :key="c.uuid"
-                                class="cursor-pointer border-b last:border-0 hover:bg-muted/40"
-                                @click="ouvrirDetails(c)"
-                            >
-                                <td class="py-3">{{ c.heure }}</td>
-                                <td class="py-3 font-semibold">{{ c.numero_courrier }}</td>
-                                <td class="py-3">{{ c.destination }}</td>
-                                <td class="py-3">
-                                    <p class="font-medium">{{ c.destinataire }}</p>
-                                    <p class="text-xs text-muted-foreground">{{ c.destinataire_telephone }}</p>
-                                </td>
-                                <td class="py-3 text-right">{{ formatMontant(c.valeur_colis) }}</td>
-                                <td class="py-3 text-right font-semibold">{{ formatMontant(c.montant_total) }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
         </div>
 
         <Dialog v-model:open="dialogOuvert">
@@ -357,7 +323,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                     <DialogTitle>Fin de caisse courrier international</DialogTitle>
                 </DialogHeader>
                 <div v-if="rapportFinDeCaisse" class="space-y-4">
-                    <div class="rounded-lg border bg-muted/30 p-4">
+                    <div class="rounded-[20px] border carte-douce bg-muted/30 p-4">
                         <p class="text-sm text-muted-foreground">{{ salutationFinDeCaisse }}, {{ session.nom }}</p>
                         <p class="text-3xl font-bold">{{ formatMontant(totalAnime) }}</p>
                         <p class="text-sm text-muted-foreground">
@@ -378,7 +344,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                             :details="detailsRapportFinDeCaisse"
                         />
                     </div>
-                    <div class="rounded-lg border">
+                    <div class="rounded-[20px] border carte-douce">
                         <div v-for="ligne in lignesRapportFinDeCaisse" :key="ligne.libelle" class="flex items-center justify-between gap-3 border-b px-4 py-3 last:border-0">
                             <div>
                                 <p class="font-medium">{{ ligne.libelle }}</p>
@@ -409,26 +375,26 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                     <DialogTitle class="flex items-center gap-2"><Globe2 class="size-5" /> Courrier international {{ courrierDetails?.numero_courrier }}</DialogTitle>
                 </DialogHeader>
                 <div v-if="courrierDetails && recuReimpression" class="space-y-4">
-                    <div class="rounded-xl border p-4">
+                    <div class="rounded-[20px] border carte-douce p-4">
                         <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Destination</p>
                         <p class="text-base font-semibold">{{ courrierDetails.destination }}</p>
                         <p class="text-sm text-muted-foreground">N° {{ courrierDetails.numero_courrier }}</p>
                     </div>
 
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div class="rounded-xl border p-4">
+                        <div class="rounded-[20px] border carte-douce p-4">
                             <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Expéditeur</p>
                             <p class="text-base font-semibold">{{ courrierDetails.expediteur_nom }}</p>
                             <p class="text-sm text-muted-foreground">{{ courrierDetails.expediteur_telephone }}</p>
                         </div>
-                        <div class="rounded-xl border p-4">
+                        <div class="rounded-[20px] border carte-douce p-4">
                             <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Destinataire</p>
                             <p class="text-base font-semibold">{{ courrierDetails.destinataire_nom }}</p>
                             <p class="text-sm text-muted-foreground">{{ courrierDetails.destinataire_telephone }}</p>
                         </div>
                     </div>
 
-                    <div class="rounded-xl border p-4">
+                    <div class="rounded-[20px] border carte-douce p-4">
                         <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Colis</p>
                         <div class="space-y-2">
                             <div v-for="(colis, i) in courrierDetails.colis" :key="i" class="flex items-center justify-between gap-3">
@@ -445,7 +411,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                         </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 px-4 py-3">
+                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border carte-douce bg-muted/30 px-4 py-3">
                         <div class="text-sm text-muted-foreground">
                             Enregistré le {{ formatDateHeure(courrierDetails.created_at) }}<span v-if="courrierDetails.agent"> par {{ courrierDetails.agent }}</span>
                         </div>

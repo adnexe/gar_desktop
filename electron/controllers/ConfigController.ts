@@ -7,7 +7,9 @@ import { BootstrapService } from '../services/BootstrapService';
 import { localNetworkService, type ModeReseauLocal } from '../services/LocalNetworkService';
 import { enregistrerCalibrationImpression, lireCalibrationImpression, type CalibrationImpression } from '../services/ImpressionConfigService';
 import { UserRepository } from '../repositories/UserRepository';
+import { ConfigRepository } from '../repositories/ConfigRepository';
 import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
+import { CLE_SYNCHRO_ACTIVE, CLE_SYNCHRO_COUPEE_DEPUIS, synchroActive } from '../sync/fileAttente';
 import { syncEngine } from '../sync/SyncEngine';
 
 /**
@@ -96,6 +98,7 @@ function listerEnvoisRefuses(): EnvoiRefuse[] {
 const service = new BootstrapService();
 const users = new UserRepository();
 const fileSync = new SyncQueueRepository();
+const configLocale = new ConfigRepository();
 
 // BootstrapService.actualiser() calcule déjà le message précis (429, 404,
 // réseau...) via messageErreurBootstrap() et le renvoie dans un Error simple :
@@ -153,6 +156,9 @@ export const ConfigController = {
 
         return {
             ok: true as const,
+            // Coupée (mode test) : le cycle n'a rien envoyé, et l'écran doit le dire
+            // au lieu d'annoncer « synchronisation à jour ».
+            desactivee: !synchroActive(configLocale.obtenir(CLE_SYNCHRO_ACTIVE)),
             enAttente: fileSync.compterEnAttente(),
             erreur: fileSync.premiereErreurEnAttente(),
             // Un envoi définitivement refusé quitte la file : sans ce compteur,
@@ -160,6 +166,46 @@ export const ConfigController = {
             // de l'argent encaissé manque côté admin.
             refuses: fileSync.compterEnErreur(),
         };
+    },
+    // Interrupteur de synchronisation (tests, formation). Lisible par tous les postes
+    // connectés pour afficher le bandeau d'avertissement, modifiable par le super admin seul.
+    synchroEtat: () => ({
+        active: synchroActive(configLocale.obtenir(CLE_SYNCHRO_ACTIVE)),
+        depuis: configLocale.obtenir(CLE_SYNCHRO_COUPEE_DEPUIS) ?? null,
+        enAttente: fileSync.compterEnAttente(),
+        refuses: fileSync.compterEnErreur(),
+    }),
+    definirSynchro: (params: { active: boolean; acteurUserId?: number | null }) => {
+        verifierSuperAdmin(params.acteurUserId);
+
+        const avant = synchroActive(configLocale.obtenir(CLE_SYNCHRO_ACTIVE));
+        if (params.active) {
+            configLocale.definir(CLE_SYNCHRO_ACTIVE, '1');
+            configLocale.supprimer(CLE_SYNCHRO_COUPEE_DEPUIS);
+        } else {
+            configLocale.definir(CLE_SYNCHRO_ACTIVE, '0');
+            if (avant) configLocale.definir(CLE_SYNCHRO_COUPEE_DEPUIS, new Date().toISOString());
+        }
+
+        logger.warn(params.active ? 'Synchronisation RÉACTIVÉE' : 'Synchronisation DÉSACTIVÉE (mode test)', {
+            acteur_user_id: params.acteurUserId ?? null,
+            en_attente: fileSync.compterEnAttente(),
+        });
+
+        // Réactivée : on n'attend pas le prochain tick pour reprendre l'envoi.
+        if (params.active) syncEngine.planifier(300);
+
+        return ConfigController.synchroEtat();
+    },
+    // Préférence d'affichage de ce poste : menu latéral ou barre de navigation flottante.
+    // Stockée dans la base locale (et pas seulement dans le navigateur) pour survivre à la
+    // fermeture de l'application, aux mises à jour et aux changements d'adresse interne.
+    navigationMode: (): 'menu' | 'flottante' => (configLocale.obtenir('navigation_mode') === 'flottante' ? 'flottante' : 'menu'),
+    definirNavigationMode: (mode: string): 'menu' | 'flottante' => {
+        const valeur = mode === 'flottante' ? 'flottante' : 'menu';
+        configLocale.definir('navigation_mode', valeur);
+
+        return valeur;
     },
     envoisRefuses: () => ({
         total: fileSync.compterEnErreur(),

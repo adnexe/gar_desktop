@@ -1,4 +1,5 @@
 import { getDb } from '../database/connection';
+import { enIso, SQL_EN_ATTENTE } from '../sync/fileAttente';
 
 export type OperationSync = 'create' | 'update';
 
@@ -29,7 +30,7 @@ export class SyncQueueRepository {
 
     enAttente(limite = 100): Array<{ id: number; entite: string; entite_uuid: string; operation: string; payload: string; tentatives: number }> {
         return getDb()
-            .prepare(`SELECT * FROM sync_queue WHERE statut = 'en_attente' ORDER BY id ASC LIMIT ?`)
+            .prepare(SQL_EN_ATTENTE)
             .all(limite) as never[];
     }
 
@@ -155,6 +156,47 @@ export class SyncQueueRepository {
                       .run();
 
         return resultat.changes;
+    }
+
+    /**
+     * État de la file, tel que l'admin doit le connaître. Une caisse qui n'envoie
+     * plus ses ventes est invisible depuis l'admin : seul ce résumé le dit.
+     */
+    etat(): {
+        en_attente: number;
+        en_erreur: number;
+        plus_ancien_at: string | null;
+        derniere_reussite_at: string | null;
+        derniere_erreur: string | null;
+        derniere_erreur_entite: string | null;
+    } {
+        const db = getDb();
+        const compte = db
+            .prepare(
+                `SELECT
+                    SUM(CASE WHEN statut = 'en_attente' THEN 1 ELSE 0 END) AS en_attente,
+                    SUM(CASE WHEN statut = 'erreur' THEN 1 ELSE 0 END) AS en_erreur,
+                    MIN(CASE WHEN statut = 'en_attente' THEN created_at END) AS plus_ancien,
+                    MAX(CASE WHEN statut = 'synchronise' THEN synced_at END) AS derniere_reussite
+                 FROM sync_queue`,
+            )
+            .get() as { en_attente: number | null; en_erreur: number | null; plus_ancien: string | null; derniere_reussite: string | null };
+        const erreur = db
+            .prepare(
+                `SELECT entite, derniere_erreur FROM sync_queue
+                 WHERE statut IN ('en_attente', 'erreur') AND derniere_erreur IS NOT NULL
+                 ORDER BY id DESC LIMIT 1`,
+            )
+            .get() as { entite: string; derniere_erreur: string } | undefined;
+
+        return {
+            en_attente: compte.en_attente ?? 0,
+            en_erreur: compte.en_erreur ?? 0,
+            plus_ancien_at: enIso(compte.plus_ancien),
+            derniere_reussite_at: enIso(compte.derniere_reussite),
+            derniere_erreur: erreur ? erreur.derniere_erreur.slice(0, 300) : null,
+            derniere_erreur_entite: erreur?.entite ?? null,
+        };
     }
 
     compterEnAttente(): number {

@@ -413,7 +413,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 {{ erreur }}
             </p>
 
-            <div class="rounded-xl border p-5">
+            <div class="rounded-[14px] border carte-douce p-5">
                 <p class="mb-3 flex items-center gap-2 text-base font-semibold">
                     <Globe2 class="size-5 text-sky-600" /> Destination internationale
                 </p>
@@ -457,7 +457,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
             </div>
 
             <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div class="rounded-xl border-2 p-5">
+                <div class="rounded-[14px] border-2 p-5">
                     <p class="mb-3 flex items-center gap-2 text-base font-semibold">
                         <UserRound class="size-5 text-emerald-600" /> Expéditeur
                     </p>
@@ -477,7 +477,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </div>
                 </div>
 
-                <div class="rounded-xl border-2 p-5">
+                <div class="rounded-[14px] border-2 p-5">
                     <p class="mb-3 flex items-center gap-2 text-base font-semibold">
                         <UserRound class="size-5 text-violet-600" /> Destinataire
                     </p>
@@ -498,7 +498,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </div>
             </div>
 
-            <div class="rounded-xl border p-5">
+            <div class="rounded-[14px] border carte-douce p-5">
                 <div class="mb-4 flex items-center justify-between gap-3">
                     <p class="flex items-center gap-2 text-base font-semibold"><Package class="size-5 text-amber-600" /> Colis</p>
                     <span class="text-sm font-medium text-muted-foreground">Valeur : {{ formatMontant(valeurColis) }}</span>
@@ -595,7 +595,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     <Label for="tarif_kg" class="flex h-5 items-center">Tarif par kg</Label>
                     <Input id="tarif_kg" v-model.number="tarifKg" type="number" min="0" placeholder="Ex : 2500" class="h-10 text-base" />
                 </div>
-                <div class="rounded-lg border bg-muted/30 px-4 py-3 text-right text-sm lg:justify-self-end">
+                <div class="rounded-[14px] border carte-douce bg-muted/30 px-4 py-3 text-right text-sm lg:justify-self-end">
                     <p class="text-muted-foreground">Valeur déclarée : {{ formatMontant(valeurColis) }}</p>
                     <p class="text-muted-foreground">Poids total : {{ poidsTotal.toLocaleString('fr-FR') }} kg</p>
                     <p class="mt-1 border-t pt-1 text-xl font-semibold">Total à payer : {{ formatMontant(fraisExpedition) }}</p>
@@ -606,7 +606,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </div>
             </div>
 
-            <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+            <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border carte-douce border-primary/30 bg-primary/5 p-4">
                 <div>
                     <p class="text-sm font-semibold">Dernier courrier international : {{ recu.numero_courrier }}</p>
                     <p class="text-sm text-muted-foreground">{{ recu.destination }} · {{ recu.destinataire_nom }}</p>
@@ -628,7 +628,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
         </div>
 
         <div v-if="confirmationOuverte" class="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div class="w-full max-w-lg rounded-xl border bg-background p-5 shadow-xl">
+            <div class="w-full max-w-lg rounded-[14px] border carte-douce bg-background p-5 shadow-xl">
                 <h3 class="flex items-center gap-2 text-lg font-semibold">
                     <Send class="size-5" />
                     Confirmer l'envoi
@@ -636,19 +636,19 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 <p class="mt-1 text-sm text-muted-foreground">Vérifiez les informations avant d'enregistrer et imprimer le reçu.</p>
 
                 <div class="mt-4 space-y-3 text-sm">
-                    <div class="rounded-lg border px-4 py-3">
+                    <div class="rounded-[14px] border carte-douce px-4 py-3">
                         <p class="text-xs font-medium text-muted-foreground">Destination</p>
                         <p class="font-semibold">{{ destinationLabel || 'Pays non renseigné' }}</p>
                         <p v-if="transporteur" class="mt-1 text-muted-foreground">Transporteur : {{ transporteur }}</p>
                     </div>
 
                     <div class="grid gap-3 sm:grid-cols-2">
-                        <div class="rounded-lg border px-4 py-3">
+                        <div class="rounded-[14px] border carte-douce px-4 py-3">
                             <p class="text-xs font-medium text-muted-foreground">Expéditeur</p>
                             <p class="font-medium">{{ expediteur.prenoms }} {{ expediteur.nom }}</p>
                             <p class="text-muted-foreground">{{ expediteur.telephone }}</p>
                         </div>
-                        <div class="rounded-lg border px-4 py-3">
+                        <div class="rounded-[14px] border carte-douce px-4 py-3">
                             <p class="text-xs font-medium text-muted-foreground">Destinataire</p>
                             <p class="font-medium">{{ destinataire.prenoms }} {{ destinataire.nom }}</p>
                             <p class="text-muted-foreground">{{ destinataire.telephone }}</p>
@@ -656,15 +656,15 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </div>
 
                     <div class="grid gap-3 sm:grid-cols-3">
-                        <div class="rounded-lg border px-4 py-3">
+                        <div class="rounded-[14px] border carte-douce px-4 py-3">
                             <p class="text-xs font-medium text-muted-foreground">Colis</p>
                             <p class="font-semibold">{{ colisListe.length }} ligne(s)</p>
                         </div>
-                        <div class="rounded-lg border px-4 py-3">
+                        <div class="rounded-[14px] border carte-douce px-4 py-3">
                             <p class="text-xs font-medium text-muted-foreground">Valeur</p>
                             <p class="font-semibold">{{ formatMontant(valeurColis) }}</p>
                         </div>
-                        <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        <div class="rounded-[14px] border carte-douce border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
                             <p class="text-xs font-medium opacity-80">Total à payer</p>
                             <p class="font-semibold">{{ formatMontant(fraisExpedition) }}</p>
                         </div>

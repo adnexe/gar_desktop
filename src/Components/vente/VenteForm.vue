@@ -519,8 +519,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
         <!-- Zone des 3 colonnes : hauteur fixe, chacune scrolle indépendamment. -->
         <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 px-6 py-4 lg:grid-cols-[230px_1fr_320px]">
             <!-- Colonne gauche : destinations -->
-            <section class="flex min-h-0 min-w-0 flex-col rounded-xl border">
-                <p class="shrink-0 flex items-center gap-2 border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
+            <section class="flex min-h-0 min-w-0 flex-col rounded-[14px] border carte-douce">
+                <p class="shrink-0 flex items-center gap-2 rounded-t-[13px] border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
                     <MapPin class="size-4" /> Destinations
                 </p>
                 <div class="shrink-0 p-2">
@@ -551,8 +551,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
 
             <!-- Colonne du milieu : client + départ (défilement indépendant) -->
             <div class="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto pr-1">
-                <section class="rounded-xl border">
-                    <p class="flex items-center gap-2 border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
+                <section class="rounded-[14px] border carte-douce">
+                    <p class="flex items-center gap-2 rounded-t-[13px] border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
                         <User class="size-4" /> Informations du client
                         <span class="font-normal text-muted-foreground">(facultatif)</span>
                     </p>
@@ -576,8 +576,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </div>
                 </section>
 
-                <section class="rounded-xl border">
-                    <p class="flex items-center gap-2 border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
+                <section class="rounded-[14px] border carte-douce">
+                    <p class="flex items-center gap-2 rounded-t-[13px] border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
                         <Ticket class="size-4" /> Départ
                     </p>
                     <div class="flex flex-col gap-3 p-4">
@@ -621,7 +621,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                         <!-- Récapitulatif du voyage choisi : les infos clés en évidence. -->
                         <div
                             v-if="voyageSelectionne"
-                            class="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm sm:grid-cols-3"
+                            class="grid grid-cols-2 gap-x-4 gap-y-2 rounded-[14px] border carte-douce border-primary/30 bg-primary/5 p-3 text-sm sm:grid-cols-3"
                         >
                             <div>
                                 <p class="text-xs text-muted-foreground">Date</p>
@@ -659,8 +659,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </div>
                 </section>
 
-                <section class="rounded-xl border">
-                    <p class="flex items-center gap-2 border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
+                <section class="rounded-[14px] border carte-douce">
+                    <p class="flex items-center gap-2 rounded-t-[13px] border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
                         <Banknote class="size-4" /> Tarif
                     </p>
                     <div class="flex flex-col gap-3 p-4">
@@ -726,8 +726,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
 
             <!-- Colonne droite : type de ticket + places (défilement indépendant) -->
             <div class="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto pr-1">
-                <section class="shrink-0 rounded-xl border">
-                    <p class="flex items-center gap-2 border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
+                <section class="shrink-0 rounded-[14px] border carte-douce">
+                    <p class="flex items-center gap-2 rounded-t-[13px] border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
                         <Banknote class="size-4" /> Type de ticket
                     </p>
                     <div class="flex flex-col gap-3 p-4">
@@ -769,8 +769,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </div>
                 </section>
 
-                <section class="shrink-0 rounded-xl border">
-                    <p class="flex items-center gap-2 border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
+                <section class="shrink-0 rounded-[14px] border carte-douce">
+                    <p class="flex items-center gap-2 rounded-t-[13px] border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
                         <Armchair class="size-4" /> Places
                         <Badge v-if="placeSelectionnee" variant="default" class="ml-auto">
                             N° {{ placeSelectionnee }} attribuée
@@ -828,7 +828,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </DialogDescription>
             </DialogHeader>
 
-            <div v-if="voyageSelectionne && trajetActuel" class="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
+            <div v-if="voyageSelectionne && trajetActuel" class="space-y-1.5 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm">
                 <div class="flex justify-between">
                     <span class="text-muted-foreground">Trajet</span>
                     <span class="font-medium">{{ trajetActuel.nom }}</span>

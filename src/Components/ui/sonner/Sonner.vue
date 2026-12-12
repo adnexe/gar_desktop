@@ -1,6 +1,7 @@
 <script lang="ts" setup>
+import Icone from "@/Components/Icone.vue"
 import type { ToasterProps } from "vue-sonner"
-import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@lucide/vue"
+import { InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@lucide/vue"
 import { Toaster as Sonner } from "vue-sonner"
 import { cn } from "@/lib/utils"
 
@@ -13,15 +14,17 @@ const props = defineProps<ToasterProps>()
   <Sonner
     :class="cn('toaster group', props.class)"
     :style="{
-      '--normal-bg': 'var(--popover)',
-      '--normal-text': 'var(--popover-foreground)',
-      '--normal-border': 'var(--border)',
-      '--border-radius': 'var(--radius)',
+      '--normal-bg': 'oklch(0.2 0 0)',
+      '--normal-text': 'oklch(0.99 0 0)',
+      '--normal-border': 'oklch(0.2 0 0)',
+      '--border-radius': '999px',
     }"
+    position="bottom-center"
+    :duration="2800"
     v-bind="props"
   >
     <template #success-icon>
-      <CircleCheckIcon class="size-4" />
+      <Icone nom="check_circle" :taille="20" />
     </template>
     <template #info-icon>
       <InfoIcon class="size-4" />

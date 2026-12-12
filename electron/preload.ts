@@ -13,6 +13,10 @@ const api = {
         configurer: (reference: string, appareil: string, codePoste?: string | null) => ipcRenderer.invoke('config:configurer', reference, appareil, codePoste),
         actualiser: () => ipcRenderer.invoke('config:actualiser'),
         synchroniserMaintenant: () => ipcRenderer.invoke('config:synchroniserMaintenant'),
+        synchroEtat: () => ipcRenderer.invoke('config:synchroEtat'),
+        definirSynchro: (params: { active: boolean; acteurUserId: number }) => ipcRenderer.invoke('config:definirSynchro', params),
+        navigationMode: () => ipcRenderer.invoke('config:navigationMode'),
+        definirNavigationMode: (mode: string) => ipcRenderer.invoke('config:definirNavigationMode', mode),
         recupererDepuisAdmin: (params: { section: string; date: string; userId: number; password: string }) => ipcRenderer.invoke('config:recupererDepuisAdmin', params),
         ticketsRecuperes: (params: { date: string; userId: number; voyageId?: number | null }) => ipcRenderer.invoke('config:ticketsRecuperes', params),
         envoisRefuses: () => ipcRenderer.invoke('config:envoisRefuses'),
@@ -123,6 +127,11 @@ const api = {
     },
     diagnostic: {
         log: (niveau: 'info' | 'warn', message: string, contexte?: unknown) => ipcRenderer.invoke('diagnostic:log', niveau, message, contexte),
+    },
+    export: {
+        // L'export suit le filtre de l'écran : mêmes agence, date et agent.
+        ventes: (demande: { module: string; agenceId: number; date?: string; userId?: number | null }) =>
+            ipcRenderer.invoke('export:ventes', demande),
     },
     miseAJour: {
         // Le main process pousse cet événement quand une mise à jour a été

@@ -2,10 +2,15 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { BriefcaseBusiness, ClipboardList, FileText, Mail, Package, Plus, Printer, Send } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import CarteKpi from '@/Components/CarteKpi.vue';
+import Icone from '@/Components/Icone.vue';
+import PageEntete from '@/Components/PageEntete.vue';
+import { useLiensProfonds } from '@/composables/useLiensProfonds';
 import CourrierForm from '@/Components/courrier/CourrierForm.vue';
 import CourrierRecu from '@/Components/courrier/CourrierRecu.vue';
 import FinDeCaisseSimpleRecu from '@/Components/FinDeCaisseSimpleRecu.vue';
 import GestionLotsDialog from '@/Components/lots/GestionLotsDialog.vue';
+import ExporterVentesButton from '@/Components/ExporterVentesButton.vue';
 import RecupererVentesButton from '@/Components/RecupererVentesButton.vue';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -33,7 +38,7 @@ import { construireLienSuiviDepuisPoste } from '@/lib/suiviPublic';
 import { useSessionStore } from '@/Stores/session';
 import type { CourrierDuJour } from '@/types/courrier';
 import { creerProtectionChargement, insererEnTeteSansDoublon } from '@/lib/listeTransactions';
-import { sommeMontants } from '@/lib/montant';
+import { nombreFr, sommeMontants } from '@/lib/montant';
 
 const config = useConfigStore();
 const session = useSessionStore();
@@ -100,7 +105,12 @@ function onEnregistre(courrier: CourrierDuJour) {
 }
 
 watch(dateFiltre, charger);
-onMounted(charger);
+useLiensProfonds({
+    charger,
+    nouveau: ouvrir,
+    finDeCaisse: () => ouvrirFinDeCaisse(),
+    voir: (uuid) => { const c = courriers.value.find((x) => x.uuid === uuid); if (c) return ouvrirDetails(c); },
+});
 
 const finDeCaisseOuvert = ref(false);
 const rapportFinDeCaisse = ref<RapportFinDeCaisseCourrier | null>(null);
@@ -271,94 +281,54 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
 
 <template>
     <AppSidebarLayout titre="Courrier">
-        <div class="flex flex-col gap-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h1 class="flex items-center gap-2 text-xl font-semibold"><Send class="size-5" /> Courrier</h1>
-                    <p class="text-[0.95rem] text-muted-foreground">Suivez les courriers du jour et envoyez-en un nouveau</p>
-                </div>
+        <div class="flex flex-col gap-6">
+            <PageEntete titre="Courrier" description="Suivre les courriers du jour et en envoyer de nouveaux">
+                <Input v-model="dateFiltre" type="date" class="w-44 text-sm" />
+                <RecupererVentesButton section="courrier" :date="dateFiltre" @recupere="charger" />
+                <ExporterVentesButton module="courriers" :date="dateFiltre" :user-id="userIdFiltre" />
+                <Button variant="outline" :disabled="!session.agenceId || !session.userId" @click="lotsOuvert = true"><Icone nom="description" :taille="19" />Bordereaux</Button>
+                <Button variant="outline" :disabled="!session.agenceId" @click="ouvrirFinDeCaisse"><Icone nom="point_of_sale" :taille="19" />Fin de caisse</Button>
+                <Button class="px-[18px] font-semibold" :disabled="!session.agenceId" @click="ouvrir"><Icone nom="add" :taille="20" />Envoyer un courrier</Button>
+            </PageEntete>
 
-                <!-- flex-wrap : sur les petits écrans (postes de bureau), les
-                     boutons passent à la ligne au lieu de déborder du cadre. -->
-                <div class="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-                    <Input v-model="dateFiltre" type="date" class="h-10 w-44 text-base" />
-                    <RecupererVentesButton section="courrier" :date="dateFiltre" @recupere="charger" />
-                    <Button variant="outline" :disabled="!session.agenceId || !session.userId" @click="lotsOuvert = true">
-                        <FileText />
-                        Bordereaux
-                    </Button>
-                    <Button variant="outline" :disabled="!session.agenceId" @click="ouvrirFinDeCaisse">
-                        <ClipboardList />
-                        Fin de caisse
-                    </Button>
-                    <Button :disabled="!session.agenceId" @click="ouvrir">
-                        <Plus />
-                        Envoyer un courrier
-                    </Button>
-                </div>
-            </div>
-
-            <section class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div class="rounded-lg border border-violet-200/70 bg-card p-4 shadow-sm dark:border-violet-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Courriers</p>
-                        <span class="rounded-md bg-violet-500/10 p-2 text-violet-600 dark:text-violet-300">
-                            <Mail class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ courriers.length }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">{{ dateFiltre === aujourdhui() ? "Aujourd'hui" : dateFiltre }}</p>
-                </div>
-
-                <div class="rounded-lg border border-emerald-200/70 bg-card p-4 shadow-sm dark:border-emerald-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Frais total</p>
-                        <span class="rounded-md bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-300">
-                            <BriefcaseBusiness class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ formatMontant(totalDuJour) }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Frais d'expédition encaissés</p>
-                </div>
-
-                <div class="rounded-lg border border-amber-200/80 bg-card p-4 shadow-sm dark:border-amber-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Valeur des colis</p>
-                        <span class="rounded-md bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300">
-                            <Package class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ formatMontant(valeurDuJour) }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Valeur déclarée, non encaissée</p>
-                </div>
+            <section class="grid gap-3.5" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
+                <CarteKpi libelle="Courriers" :note="dateFiltre === aujourdhui() ? &quot;aujourd'hui&quot; : dateFiltre" :valeur="String(courriers.length).padStart(2, '0')" />
+                <CarteKpi libelle="Frais encaissés" note="frais d'expédition" :valeur="nombreFr(totalDuJour)" unite="FCFA" />
+                <CarteKpi libelle="Valeur des colis" note="non encaissée" :valeur="nombreFr(valeurDuJour)" unite="FCFA" />
             </section>
 
-            <div class="overflow-hidden rounded-lg border bg-card p-5 shadow-sm">
-                <Input v-model="recherche" placeholder="Rechercher : n° courrier, destinataire, expéditeur, téléphone…" class="mb-3 h-10 max-w-md text-base" />
-
-                <p v-if="courriersAffiches.length === 0" class="rounded-md bg-muted/40 px-4 py-6 text-center text-[0.95rem] text-muted-foreground">{{ recherche ? 'Aucun résultat pour cette recherche.' : 'Aucun courrier pour cette date.' }}</p>
-
-                <div v-else class="overflow-x-auto">
-                <table class="w-full text-[0.95rem]">
-                    <thead class="bg-muted/40">
-                        <tr class="border-b text-left text-muted-foreground">
-                            <th class="px-3 py-3 font-medium">Heure</th>
-                            <th class="px-3 py-3 font-medium">N°</th>
-                            <th class="px-3 py-3 font-medium">Destination</th>
-                            <th class="px-3 py-3 font-medium">Destinataire</th>
-                            <th class="px-3 py-3 text-right font-medium">Montant</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr v-for="c in courriersAffiches" :key="c.uuid" class="cursor-pointer border-b last:border-0 hover:bg-muted/30" title="Voir les détails" @click="ouvrirDetails(c)">
-                            <td class="px-3 py-3">{{ c.heure }}</td>
-                            <td class="px-3 py-3 font-mono">{{ c.numero_courrier }}</td>
-                            <td class="px-3 py-3">{{ c.destination }}</td>
-                            <td class="px-3 py-3">{{ c.destinataire }}</td>
-                            <td class="px-3 py-3 text-right font-semibold">{{ formatMontant(c.montant_total) }}</td>
-                        </tr>
-                    </tbody>
-                </table>
+            <div class="overflow-hidden rounded-[20px] border carte-douce bg-card" style="border-color: oklch(0.9 0 0)">
+                <div class="border-b px-5 py-4" style="border-color: oklch(0.93 0 0)">
+                    <label class="flex h-[42px] max-w-[440px] items-center gap-2.5 rounded-full border bg-card px-3.5" style="border-color: oklch(0.9 0 0)">
+                        <Icone nom="search" :taille="19" class="text-muted-foreground" />
+                        <input v-model="recherche" class="min-w-0 flex-1 border-none bg-transparent text-sm outline-none" placeholder="N° courrier, destinataire, expéditeur, téléphone…">
+                    </label>
+                </div>
+                <div class="overflow-x-auto">
+                    <div class="min-w-[780px]">
+                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 110px 1.4fr 1fr 1fr 130px 120px">
+                            <span>N° courrier</span><span>Destinataire</span><span>Destination</span><span>Expéditeur</span><span class="text-right">Frais</span><span>Statut</span>
+                        </div>
+                        <div
+                            v-for="c in courriersAffiches"
+                            :key="c.uuid"
+                            class="grid cursor-pointer items-center gap-4 border-t px-5 py-3.5 text-sm hover:bg-muted/50"
+                            style="grid-template-columns: 110px 1.4fr 1fr 1fr 130px 120px; border-color: oklch(0.93 0 0)"
+                            title="Voir les détails"
+                            @click="ouvrirDetails(c)"
+                        >
+                            <span class="font-mono text-[13px]">{{ c.numero_courrier }}</span>
+                            <span class="flex min-w-0 flex-col gap-0.5">
+                                <span class="truncate font-medium">{{ c.destinataire }}</span>
+                                <span class="truncate text-[12.5px] text-muted-foreground">{{ [c.heure.slice(0, 5), c.destinataire_telephone].filter(Boolean).join(' · ') }}</span>
+                            </span>
+                            <span class="truncate">{{ c.destination }}</span>
+                            <span class="truncate">{{ c.expediteur || '—' }}</span>
+                            <span class="text-right font-mono text-[13px]">{{ nombreFr(c.montant_total) }} F</span>
+                            <span><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px]"><span class="size-1.5 rounded-full" style="background: var(--etat-ok)" />Payé</span></span>
+                        </div>
+                        <div v-if="courriersAffiches.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">{{ recherche ? 'Aucun résultat pour cette recherche.' : 'Aucun courrier pour cette date.' }}</div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -442,26 +412,26 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                     <DialogTitle class="flex items-center gap-2"><Send class="size-5" /> Courrier {{ courrierDetails?.numero_courrier }}</DialogTitle>
                 </DialogHeader>
                 <div v-if="courrierDetails" class="space-y-4">
-                    <div class="rounded-xl border p-4">
+                    <div class="rounded-[20px] border carte-douce p-4">
                         <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Destination</p>
                         <p class="text-base font-semibold">{{ courrierDetails.destination }}<span v-if="courrierDetails.agence_arrivee" class="font-normal text-muted-foreground"> — {{ courrierDetails.agence_arrivee }}</span></p>
                         <p class="text-sm text-muted-foreground">{{ courrierDetails.voyage ? `Voyage du ${courrierDetails.voyage}` : 'Aucun voyage précis' }}</p>
                     </div>
 
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div class="rounded-xl border p-4">
+                        <div class="rounded-[20px] border carte-douce p-4">
                             <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Expéditeur</p>
                             <p class="text-base font-semibold">{{ courrierDetails.expediteur_nom }}</p>
                             <p class="text-sm text-muted-foreground">{{ courrierDetails.expediteur_telephone }}</p>
                         </div>
-                        <div class="rounded-xl border p-4">
+                        <div class="rounded-[20px] border carte-douce p-4">
                             <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Destinataire</p>
                             <p class="text-base font-semibold">{{ courrierDetails.destinataire_nom }}</p>
                             <p class="text-sm text-muted-foreground">{{ courrierDetails.destinataire_telephone }}</p>
                         </div>
                     </div>
 
-                    <div class="rounded-xl border p-4">
+                    <div class="rounded-[20px] border carte-douce p-4">
                         <p class="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Colis</p>
                         <div class="space-y-2">
                             <div v-for="(ligne, i) in courrierDetails.colis" :key="i" class="flex items-center justify-between gap-3">
@@ -475,7 +445,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                         </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 px-4 py-3">
+                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border carte-douce bg-muted/30 px-4 py-3">
                         <div class="text-sm text-muted-foreground">
                             Enregistré le {{ formatDateHeure(courrierDetails.created_at) }}<span v-if="courrierDetails.agent"> par {{ courrierDetails.agent }}</span>
                         </div>

@@ -85,7 +85,7 @@ function messageErreurConfiguration(e: unknown): string {
 
 <template>
     <div class="flex min-h-screen items-center justify-center overflow-y-auto bg-muted/30 p-4">
-        <form class="w-full max-w-md space-y-5 rounded-xl border bg-background p-8 shadow-sm" @submit.prevent="valider">
+        <form class="w-full max-w-md space-y-5 rounded-[20px] border carte-douce bg-background p-8 shadow-sm" @submit.prevent="valider">
             <div class="flex flex-col items-center gap-2 text-center">
                 <div class="flex aspect-square size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
                     <AppLogoIcon class="size-8" />

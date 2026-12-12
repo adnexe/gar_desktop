@@ -2,6 +2,12 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { BriefcaseBusiness, ClipboardList, Plus, Printer, Receipt, Stamp, Ticket } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import CarteKpi from '@/Components/CarteKpi.vue';
+import Icone from '@/Components/Icone.vue';
+import PageEntete from '@/Components/PageEntete.vue';
+import { nombreFr } from '@/lib/montant';
+import { useLiensProfonds } from '@/composables/useLiensProfonds';
+import ExporterVentesButton from '@/Components/ExporterVentesButton.vue';
 import RecupererVentesButton from '@/Components/RecupererVentesButton.vue';
 import VenteForm from '@/Components/vente/VenteForm.vue';
 import FinDeCaisseRecu, { type RapportFinDeCaisse } from '@/Components/vente/FinDeCaisseRecu.vue';
@@ -105,9 +111,12 @@ function onVendu(vente: VenteDuJour) {
 watch(dateFiltre, chargerVentes);
 watch(sourceTickets, chargerVentes);
 
-onMounted(async () => {
-    villes.value = await window.api.referentiel.villes();
-    await chargerVentes();
+useLiensProfonds({
+    charger: async () => {
+        villes.value = await window.api.referentiel.villes();
+        await chargerVentes();
+    },
+    finDeCaisse: () => ouvrirFinDeCaisse(),
 });
 
 const finDeCaisseOuvert = ref(false);
@@ -179,28 +188,14 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
 
 <template>
     <AppSidebarLayout titre="Vente de tickets">
-        <div class="flex flex-col gap-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h1 class="text-xl font-semibold">Vente de tickets</h1>
-                    <p class="text-[0.95rem] text-muted-foreground">Suivez les ventes du jour et enregistrez un nouveau ticket</p>
-                </div>
-
-                <!-- flex-wrap : sur les petits écrans (postes de bureau), les
-                     boutons passent à la ligne au lieu de déborder du cadre. -->
-                <div class="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-                    <Input v-model="dateFiltre" type="date" class="w-44" />
-                    <RecupererVentesButton section="ticket" :date="dateFiltre" @recupere="apresRecuperation" />
-                    <Button variant="outline" @click="ouvrirFinDeCaisse">
-                        <ClipboardList />
-                        Fin de caisse
-                    </Button>
-                    <Button :disabled="!session.agenceId" @click="ouvrirVente">
-                        <Plus />
-                        Vendre un ticket
-                    </Button>
-                </div>
-            </div>
+        <div class="flex flex-col gap-6">
+            <PageEntete titre="Vente de tickets" description="Vendre et imprimer des billets, suivre les ventes du jour">
+                <Input v-model="dateFiltre" type="date" class="w-44 text-sm" />
+                <RecupererVentesButton section="ticket" :date="dateFiltre" @recupere="apresRecuperation" />
+                <ExporterVentesButton module="tickets" :date="dateFiltre" :user-id="userIdFinDeCaisse" />
+                <Button variant="outline" @click="ouvrirFinDeCaisse"><Icone nom="point_of_sale" :taille="19" />Fin de caisse</Button>
+                <Button class="px-[18px] font-semibold" :disabled="!session.agenceId" @click="ouvrirVente"><Icone nom="add" :taille="20" />Vendre un ticket</Button>
+            </PageEntete>
 
             <div v-if="recuperationLocaleDisponible" class="flex flex-wrap items-center gap-3">
                 <Select v-model="sourceTickets">
@@ -213,85 +208,42 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 <span v-if="sourceTickets === 'local'" class="text-sm text-amber-700 dark:text-amber-300">Copie locale : les ventes non encore sauvegardées dans admin peuvent manquer.</span>
             </div>
 
-            <section class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div class="rounded-lg border border-sky-200/70 bg-card p-4 shadow-sm dark:border-sky-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Tickets</p>
-                        <span class="rounded-md bg-sky-500/10 p-2 text-sky-600 dark:text-sky-300">
-                            <Ticket class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ ventesDuJour.length }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">{{ dateFiltre === aujourdhui() ? "Aujourd'hui" : dateFiltre }}</p>
-                </div>
-
-                <div class="rounded-lg border border-emerald-200/70 bg-card p-4 shadow-sm dark:border-emerald-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Montant total</p>
-                        <span class="rounded-md bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-300">
-                            <BriefcaseBusiness class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ formatMontant(totalDuJour) }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Prix + timbre encaissés</p>
-                </div>
-
-                <div class="rounded-lg border border-amber-200/80 bg-card p-4 shadow-sm dark:border-amber-900/60">
-                    <div class="flex items-center justify-between gap-3">
-                        <p class="text-sm font-medium text-muted-foreground">Timbre total</p>
-                        <span class="rounded-md bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300">
-                            <Stamp class="size-5" />
-                        </span>
-                    </div>
-                    <p class="mt-3 text-2xl font-semibold">{{ formatMontant(timbreDuJour) }}</p>
-                    <p class="mt-1 text-sm text-muted-foreground">Timbre fiscal encaissé</p>
-                </div>
+            <section class="grid gap-3.5" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
+                <CarteKpi libelle="Tickets" :note="dateFiltre === aujourdhui() ? &quot;aujourd'hui&quot; : dateFiltre" :valeur="String(ventesDuJour.length).padStart(2, '0')" />
+                <CarteKpi libelle="Montant total" note="prix + timbre" :valeur="nombreFr(totalDuJour)" unite="FCFA" />
+                <CarteKpi libelle="Timbre total" note="timbre fiscal" :valeur="nombreFr(timbreDuJour)" unite="FCFA" />
             </section>
 
-            <div class="overflow-hidden rounded-lg border bg-card p-5 shadow-sm">
-                <div class="mb-3 flex items-center justify-between">
-                    <p class="flex items-center gap-2 text-base font-medium">
-                        <Receipt class="size-4" /> Ventes du {{ dateFiltre === aujourdhui() ? "jour" : dateFiltre }}
-                    </p>
+            <div class="overflow-hidden rounded-[20px] border carte-douce bg-card" style="border-color: oklch(0.9 0 0)">
+                <div class="border-b px-5 py-4" style="border-color: oklch(0.93 0 0)">
+                    <label class="flex h-[42px] max-w-[440px] items-center gap-2.5 rounded-full border bg-card px-3.5" style="border-color: oklch(0.9 0 0)">
+                        <Icone nom="search" :taille="19" class="text-muted-foreground" />
+                        <input v-model="recherche" class="min-w-0 flex-1 border-none bg-transparent text-sm outline-none" placeholder="N° ticket, client, téléphone…">
+                    </label>
                 </div>
-
-                <Input v-model="recherche" placeholder="Rechercher : n° ticket, client, téléphone…" class="mb-3 h-10 max-w-md text-base" />
-
-                <p v-if="ventesAffichees.length === 0" class="rounded-md bg-muted/40 px-4 py-6 text-center text-[0.95rem] text-muted-foreground">
-                    {{ recherche ? 'Aucun résultat pour cette recherche.' : 'Aucune vente enregistrée pour cette date.' }}
-                </p>
-
-                <div v-else class="overflow-x-auto">
-                <table class="w-full text-[0.95rem]">
-                    <thead class="bg-muted/40">
-                        <tr class="border-b text-left text-muted-foreground">
-                            <th class="px-3 py-3 font-medium">Heure</th>
-                            <th class="px-3 py-3 font-medium">N°</th>
-                            <th class="px-3 py-3 font-medium">Trajet</th>
-                            <th class="px-3 py-3 font-medium">Place</th>
-                            <th class="px-3 py-3 font-medium">Client</th>
-                            <th class="px-3 py-3 text-right font-medium">Prix</th>
-                            <th class="px-3 py-3 text-right font-medium">Timbre</th>
-                            <th class="px-3 py-3 text-right font-medium">Commission</th>
-                            <th class="px-3 py-3 text-right font-medium">Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr v-for="vente in ventesAffichees" :key="vente.uuid" class="border-b last:border-0 hover:bg-muted/30">
-                            <td class="px-3 py-3">{{ vente.heure }}</td>
-                            <td class="px-3 py-3 font-mono">{{ vente.numero_ticket }}</td>
-                            <td class="px-3 py-3">{{ vente.trajet }}</td>
-                            <td class="px-3 py-3">N° {{ vente.numero_place }}</td>
-                            <td class="px-3 py-3">{{ vente.client ?? '—' }}</td>
-                            <td class="px-3 py-3 text-right">{{ formatMontant(vente.montant) }}</td>
-                            <td class="px-3 py-3 text-right">{{ formatMontant(vente.timbre) }}</td>
-                            <td class="px-3 py-3 text-right">{{ vente.commission > 0 ? formatMontant(vente.commission) : '—' }}</td>
-                            <td class="px-3 py-3 text-right font-semibold">
-                                {{ formatMontant(vente.total) }}
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+                <div class="overflow-x-auto">
+                    <div class="min-w-[900px]">
+                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 80px 120px 1.3fr 70px 1.1fr 100px 90px 100px 120px">
+                            <span>Heure</span><span>N° ticket</span><span>Trajet</span><span>Place</span><span>Client</span><span class="text-right">Prix</span><span class="text-right">Timbre</span><span class="text-right">Commission</span><span class="text-right">Total</span>
+                        </div>
+                        <div
+                            v-for="vente in ventesAffichees"
+                            :key="vente.uuid"
+                            class="grid items-center gap-4 border-t px-5 py-3.5 text-sm hover:bg-muted/50"
+                            style="grid-template-columns: 80px 120px 1.3fr 70px 1.1fr 100px 90px 100px 120px; border-color: oklch(0.93 0 0)"
+                        >
+                            <span class="font-mono text-[13px]">{{ vente.heure.slice(0, 5) }}</span>
+                            <span class="font-mono text-[13px]">{{ vente.numero_ticket }}</span>
+                            <span class="truncate">{{ vente.trajet }}</span>
+                            <span class="font-mono text-[13px]">N° {{ vente.numero_place }}</span>
+                            <span class="truncate font-medium">{{ vente.client ?? '—' }}</span>
+                            <span class="text-right font-mono text-[13px]">{{ nombreFr(vente.montant) }} F</span>
+                            <span class="text-right font-mono text-[13px]">{{ nombreFr(vente.timbre) }} F</span>
+                            <span class="text-right font-mono text-[13px]">{{ vente.commission > 0 ? nombreFr(vente.commission) + ' F' : '—' }}</span>
+                            <span class="text-right font-mono text-[13px] font-semibold">{{ nombreFr(vente.total) }} F</span>
+                        </div>
+                        <div v-if="ventesAffichees.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">{{ recherche ? 'Aucun résultat pour cette recherche.' : 'Aucune vente enregistrée pour cette date.' }}</div>
+                    </div>
                 </div>
             </div>
         </div>

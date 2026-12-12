@@ -88,21 +88,25 @@ export class ConvoiRepository {
         );
         const utilisateur = db.prepare('SELECT name FROM users WHERE id = ?').get(donnees.userId) as { name: string | null } | undefined;
 
-        db.prepare(
-            `INSERT INTO convois
-                (uuid, reference, agence_id, ville_destination_id, precision_destination,
-                 nombre_places, montant_fixe, date_depart, heure_depart, date_retour,
-                 heure_retour, statut, cree_par_user_id, cree_par_nom, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'programme', ?, ?, ?, ?)`,
-        ).run(
-            uuid, reference, donnees.agenceId, donnees.villeDestinationId,
-            donnees.precisionDestination.trim(), donnees.nombrePlaces, donnees.montantFixe,
-            donnees.dateDepart, donnees.heureDepart, donnees.dateRetour,
-            donnees.heureRetour || null, donnees.userId, utilisateur?.name ?? null,
-            maintenant, maintenant,
-        );
+        // Insertion et mise en file ensemble : un convoi encaissé mais jamais empilé
+        // ne partirait jamais vers l'admin.
+        db.transaction(() => {
+            db.prepare(
+                `INSERT INTO convois
+                    (uuid, reference, agence_id, ville_destination_id, precision_destination,
+                     nombre_places, montant_fixe, date_depart, heure_depart, date_retour,
+                     heure_retour, statut, cree_par_user_id, cree_par_nom, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'programme', ?, ?, ?, ?)`,
+            ).run(
+                uuid, reference, donnees.agenceId, donnees.villeDestinationId,
+                donnees.precisionDestination.trim(), donnees.nombrePlaces, donnees.montantFixe,
+                donnees.dateDepart, donnees.heureDepart, donnees.dateRetour,
+                donnees.heureRetour || null, donnees.userId, utilisateur?.name ?? null,
+                maintenant, maintenant,
+            );
 
-        queueManager.ajouter('convois', uuid, {}, 'create');
+            queueManager.ajouter('convois', uuid, {}, 'create');
+        })();
         return this.parUuid(uuid)!;
     }
 }

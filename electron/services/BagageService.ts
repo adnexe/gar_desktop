@@ -76,7 +76,7 @@ export class BagageService {
         // téléphone, comme pour les courriers. Le client du ticket reste
         // prioritaire à l'affichage.
         const client = demande.client && (demande.client.nom || demande.client.prenoms || demande.client.telephone)
-            ? this.clients.trouverOuCreer(demande.client, 'bagage')
+            ? this.clients.trouverOuCreer(demande.client, 'ticket')
             : null;
 
         const bagage = this.bagages.creer({

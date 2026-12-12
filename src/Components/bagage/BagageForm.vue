@@ -391,7 +391,7 @@ async function enregistrer() {
 
 <template>
     <div class="flex flex-col gap-5 p-6">
-        <div class="rounded-xl border p-5">
+        <div class="rounded-[14px] border carte-douce p-5">
             <p class="mb-2 text-base font-semibold">Rechercher un ticket <span class="font-normal text-muted-foreground">(facultatif)</span></p>
             <div class="flex gap-2">
                 <Input v-model="code" placeholder="Numéro de ticket" class="h-10 text-base" autofocus @keyup.enter="rechercher" />
@@ -399,7 +399,7 @@ async function enregistrer() {
             </div>
             <p v-if="rechercheEffectuee && !ticket" class="mt-2 text-sm text-destructive">Aucun ticket ne correspond à ce code.</p>
 
-            <div v-if="ticket" class="mt-3 grid grid-cols-2 gap-3 rounded-lg border bg-muted/30 p-3 text-sm sm:grid-cols-4">
+            <div v-if="ticket" class="mt-3 grid grid-cols-2 gap-3 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm sm:grid-cols-4">
                 <div>
                     <p class="text-muted-foreground">Client</p>
                     <p class="font-medium">{{ clientNomComplet }}</p>
@@ -419,7 +419,7 @@ async function enregistrer() {
             </div>
         </div>
 
-        <div class="rounded-xl border p-5">
+        <div class="rounded-[14px] border carte-douce p-5">
             <p class="mb-2 text-base font-semibold">Client <span class="font-normal text-muted-foreground">(facultatif)</span></p>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div class="space-y-1.5">
@@ -438,7 +438,7 @@ async function enregistrer() {
             <p class="mt-2 text-xs text-muted-foreground">Prérempli depuis le ticket ou par téléphone si le client est déjà connu.</p>
         </div>
 
-        <div class="rounded-xl border p-5">
+        <div class="rounded-[14px] border carte-douce p-5">
             <p class="mb-3 text-base font-semibold">Destination et voyage</p>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div class="space-y-1.5">
@@ -479,7 +479,7 @@ async function enregistrer() {
 
         <p v-if="erreur" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ erreur }}</p>
 
-        <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+        <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border carte-douce border-primary/30 bg-primary/5 p-4">
             <div>
                 <p class="text-sm font-semibold">Dernier bagage enregistré : {{ recu.numero_bagage }}</p>
                 <p class="text-sm text-muted-foreground">
@@ -509,7 +509,7 @@ async function enregistrer() {
                 <DialogDescription>Vérifiez les informations avant d'imprimer le reçu.</DialogDescription>
             </DialogHeader>
 
-            <div class="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
+            <div class="space-y-1.5 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm">
                 <div class="flex justify-between">
                     <span class="text-muted-foreground">Ticket</span>
                     <span class="font-medium">{{ ticket ? ticket.numero_ticket : 'Sans ticket' }}</span>

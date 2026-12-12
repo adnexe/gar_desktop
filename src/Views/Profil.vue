@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, ShieldCheck, UserRound, WifiOff } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import PageEntete from '@/Components/PageEntete.vue';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -97,10 +98,7 @@ onBeforeRouteLeave(() => {
 <template>
     <AppSidebarLayout titre="Profil">
         <div class="mx-auto w-full max-w-5xl space-y-8">
-            <header class="flex items-center gap-3">
-                <UserRound class="size-7 shrink-0 text-sky-600 dark:text-sky-400" />
-                <h1 class="text-2xl font-semibold">Mon profil</h1>
-            </header>
+            <PageEntete titre="Mon profil" description="Votre compte, votre poste et votre mot de passe" />
             <div v-if="chargement" role="status" class="flex items-center gap-2 py-8 text-muted-foreground">
                 <LoaderCircle class="size-5 animate-spin" /> Chargement du profil…
             </div>

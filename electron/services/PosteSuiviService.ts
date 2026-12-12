@@ -5,11 +5,14 @@ import { envoyerPresencePoste } from '../apiClient';
 import { getDb } from '../database/connection';
 import { logger } from '../logger';
 import { ConfigRepository } from '../repositories/ConfigRepository';
+import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
+import { CLE_SYNCHRO_ACTIVE, synchroActive } from '../sync/fileAttente';
 import type { Session } from './AuthService';
 import { horlogeLocale, PosteJournal, type ActeurPoste, type PeriodePoste } from './PosteJournal';
 
 class PosteSuiviService {
     private config = new ConfigRepository();
+    private fileSynchro = new SyncQueueRepository();
     private journal: PosteJournal | null = null;
     private contexte = '';
     private installation = '';
@@ -140,6 +143,15 @@ class PosteSuiviService {
         return this.envoi;
     }
 
+    // Jamais bloquant : un état de file illisible ne doit pas empêcher le suivi du poste.
+    private etatSynchro(): Record<string, unknown> | undefined {
+        try {
+            return { ...this.fileSynchro.etat(), active: synchroActive(this.config.obtenir(CLE_SYNCHRO_ACTIVE)) };
+        } catch {
+            return undefined;
+        }
+    }
+
     private async effectuerEnvoi(timeout: number): Promise<void> {
         this.proteger(() => this.pointer());
         const token = this.config.obtenir('api_token');
@@ -163,6 +175,7 @@ class PosteSuiviService {
             session_ouverte: !this.termine && !this.suspendu && this.acteur !== null,
             acteur: !this.termine && !this.suspendu ? this.acteur : null,
             periodes: lignes.map((ligne) => JSON.parse(ligne.payload)),
+            synchro: this.etatSynchro(),
         }, timeout, this.abort.signal);
         getDb().transaction(() => {
             const ack = getDb().prepare('UPDATE suivi_poste_periodes SET revision_synchro=MAX(revision_synchro, ?) WHERE uuid=?');

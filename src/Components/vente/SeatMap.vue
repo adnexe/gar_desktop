@@ -75,7 +75,7 @@ const classesFor = (place: number) => {
     const s = statut(place);
 
     return cn(
-        'relative flex size-11 items-center justify-center rounded-md border text-xs font-medium transition-colors',
+        'relative flex size-11 items-center justify-center rounded-[9px] border text-xs font-medium transition-colors',
         s === 'occupee' && 'cursor-not-allowed border-destructive/30 bg-destructive/15 text-destructive',
         s === 'selectionnee' && 'border-emerald-600 bg-emerald-500 text-white',
         s === 'libre' && 'cursor-pointer border-muted-foreground/20 bg-muted/40 text-muted-foreground hover:border-primary hover:text-foreground',
@@ -121,8 +121,8 @@ const choisir = (place: number) => {
                         @click="siege && choisir(siege.place)"
                     >
                         <template v-if="siege">
-                            <Blinds v-if="siege.fenetre" class="absolute top-0.5 left-0.5 size-2.5 opacity-60" />
-                            <span class="absolute top-0.5 right-1 text-[10px] leading-none">{{ siege.place }}</span>
+                            <Blinds v-if="siege.fenetre" class="absolute top-1 left-1.5 size-3 opacity-60" />
+                            <span class="absolute top-1 right-1.5 text-[11px] leading-none">{{ siege.place }}</span>
                         </template>
                     </div>
                 </div>
@@ -137,8 +137,8 @@ const choisir = (place: number) => {
                         @click="siege && choisir(siege.place)"
                     >
                         <template v-if="siege">
-                            <Blinds v-if="siege.fenetre" class="absolute top-0.5 left-0.5 size-2.5 opacity-60" />
-                            <span class="absolute top-0.5 right-1 text-[10px] leading-none">{{ siege.place }}</span>
+                            <Blinds v-if="siege.fenetre" class="absolute top-1 left-1.5 size-3 opacity-60" />
+                            <span class="absolute top-1 right-1.5 text-[11px] leading-none">{{ siege.place }}</span>
                         </template>
                     </div>
                 </div>

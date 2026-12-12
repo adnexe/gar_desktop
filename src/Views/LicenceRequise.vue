@@ -68,7 +68,7 @@ function normaliserCodePoste(valeur: string) {
 
 <template>
     <div class="flex h-screen items-center justify-center bg-muted/30">
-        <div class="w-full max-w-md space-y-4 rounded-xl border bg-background p-8 text-center shadow-sm">
+        <div class="w-full max-w-md space-y-4 rounded-[20px] border carte-douce bg-background p-8 text-center shadow-sm">
             <div class="flex flex-col items-center gap-2">
                 <KeyRound class="size-9 text-muted-foreground" />
                 <h1 class="text-lg font-semibold">Licence requise</h1>

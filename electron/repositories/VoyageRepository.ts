@@ -221,29 +221,33 @@ export class VoyageRepository {
         const maintenant = new Date().toISOString();
         const statut = donnees.statut ?? 'programme';
 
-        const info = db
-            .prepare(
-                `INSERT INTO voyages (uuid, agence_depart_id, itineraire_id, vehicule_id, chauffeur_id, date_depart, heure_depart, numero_depart, statut, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .run(
-                uuid,
-                donnees.agenceId,
-                donnees.itineraireId,
-                donnees.vehiculeId,
-                donnees.chauffeurId,
-                donnees.dateDepart,
-                donnees.heureDepart,
-                donnees.numeroDepart,
-                statut,
-                maintenant,
-                maintenant,
-            );
+        // Une seule transaction : un voyage enregistré sans sa ligne dans la file
+        // (arrêt de l'app entre les deux) serait vendable mais ne partirait jamais
+        // vers l'admin, et toutes ses ventes y resteraient bloquées.
+        return db.transaction(() => {
+            const info = db
+                .prepare(
+                    `INSERT INTO voyages (uuid, agence_depart_id, itineraire_id, vehicule_id, chauffeur_id, date_depart, heure_depart, numero_depart, statut, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                )
+                .run(
+                    uuid,
+                    donnees.agenceId,
+                    donnees.itineraireId,
+                    donnees.vehiculeId,
+                    donnees.chauffeurId,
+                    donnees.dateDepart,
+                    donnees.heureDepart,
+                    donnees.numeroDepart,
+                    statut,
+                    maintenant,
+                    maintenant,
+                );
 
-        const id = Number(info.lastInsertRowid);
-        queueManager.ajouter('voyages', uuid, { ...donnees, statut, uuid });
+            queueManager.ajouter('voyages', uuid, { ...donnees, statut, uuid });
 
-        return { id, uuid };
+            return { id: Number(info.lastInsertRowid), uuid };
+        })();
     }
 
     // Pour préremplir le formulaire d'édition (ids bruts des selects, pas les
@@ -272,21 +276,23 @@ export class VoyageRepository {
         const existant = db.prepare('SELECT id, agence_depart_id FROM voyages WHERE uuid = ?').get(uuid) as { id: number; agence_depart_id: number } | undefined;
         if (!existant) return null;
 
-        db.prepare(
-            `UPDATE voyages
-             SET vehicule_id = ?, chauffeur_id = ?, statut = ?, updated_at = ?
-             WHERE uuid = ?`,
-        ).run(
-            donnees.vehiculeId,
-            donnees.chauffeurId,
-            donnees.statut,
-            maintenant,
-            uuid,
-        );
+        return db.transaction(() => {
+            db.prepare(
+                `UPDATE voyages
+                 SET vehicule_id = ?, chauffeur_id = ?, statut = ?, updated_at = ?
+                 WHERE uuid = ?`,
+            ).run(
+                donnees.vehiculeId,
+                donnees.chauffeurId,
+                donnees.statut,
+                maintenant,
+                uuid,
+            );
 
-        queueManager.ajouter('voyages', uuid, { ...donnees, agenceId: existant.agence_depart_id, uuid }, 'update');
+            queueManager.ajouter('voyages', uuid, { ...donnees, agenceId: existant.agence_depart_id, uuid }, 'update');
 
-        return { id: existant.id, uuid };
+            return { id: existant.id, uuid };
+        })();
     }
 
     exporterPourClient(agenceId: number, date?: string | null): VoyageServeur[] {

@@ -64,13 +64,16 @@ export function importerRecuperation(db: Database.Database, snapshot: RecoverySn
                 if (!Number.isSafeInteger(remote.id) || !remote.uuid) throw new Error('Sauvegarde incomplète. Aucune donnée récupérée.');
                 let local = db.prepare(`SELECT * FROM ${table} WHERE uuid = ?`).get(remote.uuid) as Row | undefined;
                 if (!local && table === 'clients' && remote.telephone) {
+                    // Rapprochement sur le numero seul : il identifie le
+                    // client, et la source dit seulement par quel guichet il
+                    // est entre dans le fichier. Exiger la meme source ouvrait
+                    // une deuxieme fiche pour la meme personne.
                     const normalise = String(remote.telephone).replace(/\D/g, '');
-                    if (normalise) local = db.prepare(`SELECT * FROM clients WHERE source = ? AND
-                        replace(replace(replace(replace(replace(replace(replace(coalesce(telephone, ''), ' ', ''), '-', ''), '.', ''), '/', ''), '(', ''), ')', ''), '+', '') = ? LIMIT 1`)
-                        .get(remote.source ?? 'ticket', normalise) as Row | undefined;
+                    if (normalise) local = db.prepare(`SELECT * FROM clients WHERE
+                        replace(replace(replace(replace(replace(replace(replace(coalesce(telephone, ''), ' ', ''), '-', ''), '.', ''), '/', ''), '(', ''), ')', ''), '+', '') = ? ORDER BY id LIMIT 1`)
+                        .get(normalise) as Row | undefined;
                 }
                 if (local) {
-                    if (table === 'clients' && local.source !== remote.source) throw new Error('La source d’un client ne correspond pas. Aucune donnée modifiée.');
                     if (catalogue.has(table) && local.id !== remote.id) throw new Error(`Identifiants incompatibles (${table}). Aucune donnée modifiée.`);
                     if (numbers[table] && local[numbers[table]] !== remote[numbers[table]]) throw new Error('Un numéro ne correspond plus à sa vente. Récupération arrêtée.');
                     for (const champ of ['agence_id', 'agence_depart_id']) {

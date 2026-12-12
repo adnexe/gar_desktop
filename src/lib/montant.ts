@@ -33,3 +33,8 @@ export function nombre(valeur: unknown): number {
 export function sommeMontants<T>(lignes: readonly T[], extraire: (ligne: T) => unknown): number {
     return lignes.reduce((somme, ligne) => somme + nombre(extraire(ligne)), 0);
 }
+
+// Nombre entier au format français sans espace insécable (« 1 261 500 ») — pour les grands chiffres.
+export function nombreFr(valeur: unknown): string {
+    return Math.round(nombre(valeur)).toLocaleString('fr-FR').replace(/[  ]/g, ' ');
+}

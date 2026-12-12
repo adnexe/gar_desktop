@@ -413,3 +413,52 @@ Deux causes corrigées :
 - Le code agence (`code_ticket`) affiché sur le reçu/étiquette a été retiré à la demande de l'utilisateur — jugé confidentiel. Retiré proprement de bout en bout (pas juste caché côté template) : `AgenceRepository`, `ReferentielRepository`, `CourrierRepository.details()`, types miroirs (`Stores/config.ts`, `types/window.d.ts`), `CourrierForm.vue`, `Views/Courrier.vue`, `CourrierRecu.vue` (les 4 lignes "Code agence : ..."). Le nom de l'agence et son téléphone (ajoutés dans l'entrée précédente) restent affichés.
 - La colonne `agences.code_ticket` en base n'est pas touchée — toujours utilisée pour préfixer les numéros de ticket/bagage/courrier (`codeAgenceTicket()` dans `CourrierRepository`/`TicketRepository`/`BagageRepository`, requêtes indépendantes non concernées par ce nettoyage).
 - Vérifié : `npx vue-tsc --noEmit` et `npm run build` OK.
+
+## Synchronisation fiabilisée (12/12/2026)
+
+- **File d'envoi équitable** (`sync/fileAttente.ts`, `SQL_EN_ATTENTE`) : les opérations jamais essayées partent avant celles déjà en échec. Avant (`ORDER BY id LIMIT 50`), 50 ventes « rejouables » bloquées (ex. voyage inconnu de l'admin) empêchaient toute vente plus récente de partir, sans message.
+- **Réparation du voyage manquant** (`envoyerAvecReparationVoyage`) : sur « voyage introuvable » (409) pour un ticket, un courrier ou un lot, la caisse renvoie d'abord son voyage puis retente. Si l'admin refuse le voyage pour de bon, la vente est rangée dans « Envois refusés » avec la vraie raison (« Voyage refusé par l'admin : … »). Non appliquée en mode réseau « client », ni aux ventes en cours de route (leur voyage est d'une autre agence).
+- **État de la file envoyé à l'admin** avec la présence du poste (`synchro` : en attente, refusées, plus ancienne, dernier succès, dernière raison) — affiché dans « Suivi des postes » de l'admin.
+- Voyage (création/modification) et convoi : insertion et mise en file dans **une même transaction**.
+- Test : `npm run test:file-attente` (preuve du blocage de file avec l'ancien ordre, réparation avec 7 scénarios, horodatages). Les 8 autres scripts de test et `vue-tsc` passent.
+- Nécessite la migration admin `2026_12_12_100000` (sans elle, la présence reste acceptée mais l'état de la file est ignoré ; les anomalies ne sont pas enregistrées).
+
+## Interrupteur « Synchronisation » — mode test / formation (12/12/2026)
+
+- **Paramètres → carte Synchronisation → « Envoi des ventes vers admin »** : interrupteur réservé au super admin, **actif par défaut**.
+- Désactivé : `SyncEngine.runCycle` n'envoie plus rien (ventes gardées dans `sync_queue`), plus de réveil toutes les 15 s. La licence et le catalogue restent vérifiés, la caisse fonctionne normalement.
+- Règle (`fileAttente.synchroActive`) : seule la valeur `'0'` de la clé `synchro_active` coupe ; base neuve, valeur vide ou illisible = active (une panne de config ne doit jamais couper de vraies ventes).
+- **Bandeau rouge permanent** « Mode test » sur tous les écrans tant que c'est coupé (`BandeauSynchroDesactivee.vue`), + les boutons « Synchroniser » le disent au lieu d'annoncer « à jour ».
+- Confirmations : couper (avertit que les vraies ventes ne remontent plus) et réactiver (annonce combien d'opérations vont partir). « Nettoyer les données de test » prévient si la synchro est ACTIVE avec des opérations non remontées (risque de perdre de vraies ventes).
+- Parcours : désactiver → tester → « Nettoyer les données de test » (vide aussi la file) → réactiver.
+- La présence envoie `synchro.active` à l'admin : la liste des postes affiche « Mode test : envoi coupé » (violet, pas une alerte de panne) et n'est pas comptée parmi les opérations bloquées.
+- Tests : `npm run test:file-attente` (règle), `PosteSuiviTest` (+2).
+
+## Nouveau design « Adnexe Caisse » (12/12/2026)
+
+Refonte visuelle d'après la maquette `App design system proposalere.zip` (README + captures Accueil et Bagages). Aucune logique métier modifiée.
+
+- **Polices embarquées** (la caisse est hors ligne et la CSP n'autorise que `'self'`) : `@fontsource-variable/onest`, `@fontsource-variable/jetbrains-mono`, `@material-symbols/font-300` (icônes Material Symbols Rounded, graisse 300), importées dans `src/assets/app.css`. Icônes : composant `Components/Icone.vue`.
+- **Jeton de couleurs** (`app.css`, thème clair = maquette en oklch) : encre `0.2`, texte secondaire `0.48`, fond de page `--page`, bordures `0.92`/`0.9`, rayon `--radius: 1rem`. Les autres thèmes (sombre, féminin…) gardent leurs couleurs.
+- **Teintes par app** : `src/lib/teintes.ts` (tickets 250, bagages 300, courrier 35, international 195, voyages 150, tarifs 80, véhicules 230, chauffeurs 170, agents 335, historique 60).
+- **Coque** : `Layouts/app/AppSidebarLayout.vue` (menu fixe 240 px, en-tête collant, contenu max 1280 px) ; `AppSidebar.vue` (groupes Guichet / Exploitation / Administration, mêmes règles d'accès qu'avant) ; `AppSidebarHeader.vue` (recherche, pastilles Poste / Abonnement, bouton de synchro avec point ambre/vert « N en attente / En ligne »). Supprimés : `NavMain`, `NavUser`, `AppShell`, `AppContent` (le menu repliable n'existe plus).
+- **Accueil** (`Views/Dashboard.vue`) : salutation + heure, actions rapides F1–F4, « Votre journée » (encaissement, une statistique par module, barres par heure), « Mes dernières ventes » (recherche, filtres, 6 lignes puis « Voir toutes »). Données : `composables/useOperationsDuJour.ts` (mêmes requêtes et mêmes règles de visibilité qu'avant).
+- **Palette Ctrl K** (`CommandePalette.vue`) : ventes du jour (dès 2 caractères), actions, apps. **Raccourcis** : Ctrl/⌘ K, F1 tickets, F2 nouveau bagage, F3 courrier, F4 international.
+- **Liens profonds** (`composables/useLiensProfonds.ts`) : `?nouveau=1`, `?voir=<uuid>`, `?finDeCaisse=1` sur Vente / Bagages / Courrier / Courrier international — utilisés par l'accueil, la palette et les raccourcis.
+- **Écran Bagages** refait comme la maquette (titre 48 px, 3 indicateurs, tableau). Les autres écrans ont la nouvelle coque, les nouvelles couleurs, boutons (44 px, rayon 14) et champs, et le titre 48 px ; leur contenu interne n'est pas redessiné.
+- **Toasts** : pastille noire en bas au centre.
+- Écarts assumés avec la maquette : pas de réimpression pour les tickets (il n'existe pas d'écran de réimpression de ticket) ; « Poids » et statuts « Chargé / En attente » n'existent pas dans les données → colonne Description et statut « Payé » ; le sélecteur de thème reste dans l'en-tête ; l'accueil n'est pas « Poste 004 » en dur mais le vrai poste.
+
+### Suite du design : toutes les pages au style Bagages + ombres allégées (12/12/2026)
+
+- Composants partagés : `Components/PageEntete.vue` (titre 48 px, description, actions qui passent à la ligne) et `Components/CarteKpi.vue` (indicateur 52 px).
+- Refaits comme Bagages : Vente de tickets, Courrier, Courrier international, Convois (en-tête, indicateurs, liste). Voyages, Tarifs, Véhicules, Chauffeurs, Agents, Historique : en-tête + tableau dans une carte arrondie via la classe `.tableau-charte` (`app.css`). Profil et Paramètres : en-tête de page.
+- Ombres : jetons Tailwind `--shadow-*` redéfinis dans `app.css` (xs = aucune, sm/md/lg très légères) ; boutons et champs sans ombre. Sélecteurs : hauteur 44 px, rayon 14 ; boîtes de dialogue : rayon 26.
+- `lib/montant.ts` : `nombreFr()` pour les grands chiffres.
+
+### Barre de navigation flottante (12/12/2026)
+
+- Bouton directement sur la barre de navigation (à droite du logo dans le menu latéral, « Menu » au bout de la barre flottante) : bascule entre le menu latéral et une barre flottante fixée en bas de l’écran. Le choix est mémorisé par poste (`localStorage`, clé `adnexe.navigation`).
+- En mode flottant : menu latéral caché, logo ADNEXE à gauche de l'en-tête, avatar (Profil / Se déconnecter) à droite, barre en bas avec Accueil, Tickets, Bagages, Courrier, Inter., Voyages, Historique et un menu « Plus » (Tarifs, Véhicules, Chauffeurs, Convois, Agents, Paramètres).
+- Mêmes règles d'accès (modules, rôles) dans les deux modes : `composables/useEntreesNavigation.ts`. Fichiers : `Components/BarreFlottante.vue`, `composables/useModeNavigation.ts`.
+

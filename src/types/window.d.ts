@@ -60,8 +60,13 @@ declare global {
                     ajoutes: Record<string, number>; existants: Record<string, number>; liensAjoutes: number; ventesSelectionnees: number;
                 }>;
                 ticketsRecuperes: (params: { date: string; userId: number; voyageId?: number | null }) => Promise<{ disponible: boolean; modeClient: boolean; ventes: unknown[]; rapport: unknown; voyages: unknown[] }>;
+                synchroEtat: () => Promise<{ active: boolean; depuis: string | null; enAttente: number; refuses: number }>;
+                definirSynchro: (params: { active: boolean; acteurUserId: number }) => Promise<{ active: boolean; depuis: string | null; enAttente: number; refuses: number }>;
+                navigationMode: () => Promise<'menu' | 'flottante'>;
+                definirNavigationMode: (mode: string) => Promise<'menu' | 'flottante'>;
                 synchroniserMaintenant: () => Promise<{
                     ok: boolean;
+                    desactivee: boolean;
                     enAttente: number;
                     erreur: { entite: string; tentatives: number; derniere_erreur: string | null } | null;
                     refuses: number;
@@ -297,9 +302,20 @@ declare global {
             diagnostic: {
                 log: (niveau: 'info' | 'warn', message: string, contexte?: unknown) => Promise<{ ok: boolean }>;
             };
+            export: {
+                ventes: (demande: {
+                    module: 'tickets' | 'bagages' | 'courriers' | 'courriers_internationaux';
+                    agenceId: number;
+                    date?: string;
+                    userId?: number | null;
+                }) => Promise<{ ok: boolean; chemin?: string; lignes?: number; motif?: 'vide' | 'annule' }>;
+            };
             miseAJour: {
                 surMiseAJourPrete: (callback: (version: string) => void) => () => void;
             };
         };
     }
 }
+
+// Version de l'application (lue dans package.json au moment de la compilation).
+declare const __APP_VERSION__: string;

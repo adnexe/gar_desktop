@@ -503,7 +503,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
             </div>
 
             <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div class="rounded-xl border-2 p-5">
+                <div class="rounded-[14px] border-2 p-5">
                     <p class="mb-3 flex items-center gap-2 text-base font-semibold">
                         <UserRound class="size-5" /> Expéditeur
                     </p>
@@ -523,7 +523,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </div>
                 </div>
 
-                <div class="rounded-xl border-2 p-5">
+                <div class="rounded-[14px] border-2 p-5">
                     <p class="mb-3 flex items-center gap-2 text-base font-semibold">
                         <Mail class="size-5" /> Destinataire
                     </p>
@@ -544,7 +544,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </div>
             </div>
 
-            <div class="rounded-xl border p-5">
+            <div class="rounded-[14px] border carte-douce p-5">
                 <p class="mb-3 flex items-center gap-2 text-base font-semibold"><Package class="size-5" /> Colis</p>
 
                 <div class="flex flex-wrap items-end gap-2">
@@ -642,14 +642,14 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     />
                     <p class="text-xs text-muted-foreground">= {{ pourcentageExpedition }} % de la valeur des colis — modifiable.</p>
                 </div>
-                <div class="rounded-lg border bg-muted/30 px-4 py-3 text-right text-sm lg:justify-self-end">
+                <div class="rounded-[14px] border carte-douce bg-muted/30 px-4 py-3 text-right text-sm lg:justify-self-end">
                     <p class="text-muted-foreground">Valeur des colis : {{ formatMontant(montantColis) }}</p>
                     <p class="text-muted-foreground">Frais d'expédition : {{ formatMontant(prixExpedition ?? 0) }}</p>
                     <p class="mt-1 border-t pt-1 text-xl font-semibold">Total à payer : {{ formatMontant(montantTotal) }}</p>
                 </div>
             </div>
 
-            <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+            <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border carte-douce border-primary/30 bg-primary/5 p-4">
                 <div>
                     <p class="text-sm font-semibold">Dernier courrier enregistré : {{ recu.numero_courrier }}</p>
                     <p class="text-sm text-muted-foreground">{{ recu.destination }} · {{ recu.destinataire_nom }}</p>
@@ -673,11 +673,11 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
         <!-- Confirmation en surimpression : reste dans le formulaire (pas de
              modale imbriquée) pour un comportement identique web / desktop. -->
         <div v-if="confirmationOuverte" class="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div class="w-full max-w-md rounded-xl border bg-background p-5 shadow-xl">
+            <div class="w-full max-w-md rounded-[14px] border carte-douce bg-background p-5 shadow-xl">
                 <h3 class="text-lg font-semibold">Confirmer l'envoi du courrier ?</h3>
                 <p class="mt-1 text-sm text-muted-foreground">Vérifiez les informations avant d'imprimer le reçu.</p>
 
-                <div class="mt-3 space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
+                <div class="mt-3 space-y-1.5 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm">
                     <div class="flex justify-between">
                         <span class="text-muted-foreground">Destination</span>
                         <span class="font-medium">{{ villeArriveeNom }}<span v-if="agenceArriveeNom"> — {{ agenceArriveeNom }}</span></span>

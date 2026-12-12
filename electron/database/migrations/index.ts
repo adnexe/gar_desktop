@@ -728,4 +728,69 @@ export const migrations: { nom: string; sql: string }[] = [
                AND CAST(valeur AS REAL) = 76;
         `,
     },
+    {
+        nom: '0026_fusionner_les_clients_par_numero',
+        // Un client, c'est un numero. La caisse ouvrait jusqu'ici une fiche par
+        // guichet (ticket / courrier), si bien que la meme personne existait
+        // deux fois ici et une seule fois cote admin, qui fusionne desormais
+        // sur le numero. On rapproche les deux fichiers, puis on fait garantir
+        // la regle par la base.
+        //
+        // La fiche la plus ancienne est conservee et completee de ce que seul
+        // un doublon portait ; les ventes des doublons la rejoignent.
+        sql: `
+            UPDATE clients SET source = 'ticket' WHERE source NOT IN ('ticket', 'courrier');
+
+            DROP TABLE IF EXISTS temp.fusion_numeros;
+            DROP TABLE IF EXISTS temp.fusion_clients;
+
+            -- Regroupement en une passe : une sous-requete correlee par client
+            -- aurait relu toute la table pour chacun d'eux.
+            CREATE TEMP TABLE fusion_numeros AS
+            SELECT REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telephone, ''), ' ', ''), '-', ''), '.', ''), '/', ''), '(', ''), ')', ''), '+', '') AS numero,
+                   MIN(id) AS garde
+              FROM clients
+             WHERE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telephone, ''), ' ', ''), '-', ''), '.', ''), '/', ''), '(', ''), ')', ''), '+', '') <> ''
+             GROUP BY numero
+            HAVING COUNT(*) > 1;
+
+            CREATE TEMP TABLE fusion_clients AS
+            SELECT c.id AS doublon, n.garde
+              FROM clients c
+              JOIN fusion_numeros n
+                ON n.numero = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(c.telephone, ''), ' ', ''), '-', ''), '.', ''), '/', ''), '(', ''), ')', ''), '+', '')
+             WHERE c.id <> n.garde;
+
+            UPDATE clients SET nom = (SELECT d.nom FROM clients d JOIN fusion_clients f ON f.doublon = d.id
+                     WHERE f.garde = clients.id AND COALESCE(d.nom, '') <> '' ORDER BY d.id LIMIT 1)
+             WHERE COALESCE(nom, '') = '' AND id IN (SELECT garde FROM fusion_clients);
+            UPDATE clients SET prenoms = (SELECT d.prenoms FROM clients d JOIN fusion_clients f ON f.doublon = d.id
+                     WHERE f.garde = clients.id AND COALESCE(d.prenoms, '') <> '' ORDER BY d.id LIMIT 1)
+             WHERE COALESCE(prenoms, '') = '' AND id IN (SELECT garde FROM fusion_clients);
+            UPDATE clients SET cni = (SELECT d.cni FROM clients d JOIN fusion_clients f ON f.doublon = d.id
+                     WHERE f.garde = clients.id AND COALESCE(d.cni, '') <> '' ORDER BY d.id LIMIT 1)
+             WHERE COALESCE(cni, '') = '' AND id IN (SELECT garde FROM fusion_clients);
+
+            UPDATE tickets SET client_id = (SELECT garde FROM fusion_clients WHERE doublon = tickets.client_id)
+             WHERE client_id IN (SELECT doublon FROM fusion_clients);
+            UPDATE bagages SET client_id = (SELECT garde FROM fusion_clients WHERE doublon = bagages.client_id)
+             WHERE client_id IN (SELECT doublon FROM fusion_clients);
+            UPDATE courriers SET expediteur_id = (SELECT garde FROM fusion_clients WHERE doublon = courriers.expediteur_id)
+             WHERE expediteur_id IN (SELECT doublon FROM fusion_clients);
+            UPDATE courriers SET destinataire_id = (SELECT garde FROM fusion_clients WHERE doublon = courriers.destinataire_id)
+             WHERE destinataire_id IN (SELECT doublon FROM fusion_clients);
+            UPDATE courriers_internationaux SET expediteur_id = (SELECT garde FROM fusion_clients WHERE doublon = courriers_internationaux.expediteur_id)
+             WHERE expediteur_id IN (SELECT doublon FROM fusion_clients);
+            UPDATE courriers_internationaux SET destinataire_id = (SELECT garde FROM fusion_clients WHERE doublon = courriers_internationaux.destinataire_id)
+             WHERE destinataire_id IN (SELECT doublon FROM fusion_clients);
+
+            DELETE FROM clients WHERE id IN (SELECT doublon FROM fusion_clients);
+            DROP TABLE temp.fusion_clients;
+            DROP TABLE temp.fusion_numeros;
+
+            DROP INDEX IF EXISTS idx_clients_telephone_source;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_telephone_unique
+                ON clients(telephone) WHERE COALESCE(telephone, '') <> '';
+        `,
+    },
 ];

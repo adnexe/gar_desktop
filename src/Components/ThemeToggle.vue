@@ -29,7 +29,7 @@ const icone = computed(() => themes.find((t) => t.valeur === resolvedAppearance.
 <template>
     <DropdownMenu>
         <DropdownMenuTrigger as-child>
-            <Button variant="ghost" size="icon" title="Changer de thème" aria-label="Changer de thème">
+            <Button variant="ghost" size="icon" class="size-9 rounded-full" title="Changer de thème" aria-label="Changer de thème">
                 <component :is="icone" />
             </Button>
         </DropdownMenuTrigger>
