@@ -119,3 +119,34 @@ export const CLE_SYNCHRO_COUPEE_DEPUIS = 'synchro_coupee_depuis';
 export function synchroActive(valeur: string | null | undefined): boolean {
     return valeur !== '0';
 }
+
+// --- Alerte « envois en retard » (poste mal connecté) --------------------------------------------
+export const CLE_DERNIER_ENVOI_REUSSI = 'synchro_dernier_envoi_reussi';
+export const RETARD_MINUTES = 120;
+
+/**
+ * Faut-il alerter la caisse que ses ventes ne partent plus ?
+ *
+ * Dès UNE seule opération : elle attend depuis 2 h ET aucun envoi n'a réussi depuis 2 h.
+ * Les durées viennent des dates enregistrées : le temps où l'application était fermée
+ * compte, l'alerte est donc due dès l'ouverture.
+ */
+export function envoisEnRetard(params: {
+    active: boolean;
+    enAttente: number;
+    plusAncienAt: string | null;
+    dernierEnvoiAt: string | null;
+    maintenant?: Date;
+}): boolean {
+    // Coupée volontairement : le bandeau « Mode test » le dit déjà.
+    if (!params.active || params.enAttente <= 0 || !params.plusAncienAt) return false;
+
+    const maintenant = (params.maintenant ?? new Date()).getTime();
+    const minutesDepuis = (iso: string | null): number => {
+        const date = iso ? Date.parse(iso) : Number.NaN;
+
+        return Number.isNaN(date) ? Number.POSITIVE_INFINITY : (maintenant - date) / 60_000;
+    };
+
+    return Math.min(minutesDepuis(params.plusAncienAt), minutesDepuis(params.dernierEnvoiAt)) >= RETARD_MINUTES;
+}

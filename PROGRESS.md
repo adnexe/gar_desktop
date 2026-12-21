@@ -462,3 +462,8 @@ Refonte visuelle d'après la maquette `App design system proposalere.zip` (READM
 - En mode flottant : menu latéral caché, logo ADNEXE à gauche de l'en-tête, avatar (Profil / Se déconnecter) à droite, barre en bas avec Accueil, Tickets, Bagages, Courrier, Inter., Voyages, Historique et un menu « Plus » (Tarifs, Véhicules, Chauffeurs, Convois, Agents, Paramètres).
 - Mêmes règles d'accès (modules, rôles) dans les deux modes : `composables/useEntreesNavigation.ts`. Fichiers : `Components/BarreFlottante.vue`, `composables/useModeNavigation.ts`.
 
+### Alerte « envois en retard » (21/12/2026)
+
+- Fenêtre au centre de l'écran quand la synchro est active, qu'au moins 1 opération attend et qu'aucun envoi n'a réussi depuis 2 h (`RETARD_MINUTES`), temps application fermée compris. Jamais pendant une saisie : il faut aucune fenêtre ouverte et 1 minute sans activité (immédiat à l'ouverture). Rappel toutes les 2 h.
+- Règle testée : `envoisEnRetard` dans `electron/sync/fileAttente.ts` (seuils `RETARD_*`), `npm run test:file-attente`. Dernier envoi réel noté dans la config locale (`synchro_dernier_envoi_reussi`). Vue : `Components/AlerteEnvoisEnRetard.vue`.
+

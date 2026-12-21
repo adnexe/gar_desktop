@@ -60,8 +60,8 @@ declare global {
                     ajoutes: Record<string, number>; existants: Record<string, number>; liensAjoutes: number; ventesSelectionnees: number;
                 }>;
                 ticketsRecuperes: (params: { date: string; userId: number; voyageId?: number | null }) => Promise<{ disponible: boolean; modeClient: boolean; ventes: unknown[]; rapport: unknown; voyages: unknown[] }>;
-                synchroEtat: () => Promise<{ active: boolean; depuis: string | null; enAttente: number; refuses: number }>;
-                definirSynchro: (params: { active: boolean; acteurUserId: number }) => Promise<{ active: boolean; depuis: string | null; enAttente: number; refuses: number }>;
+                synchroEtat: () => Promise<{ active: boolean; depuis: string | null; enAttente: number; refuses: number; plusAncienAt: string | null; dernierEnvoiAt: string | null; enRetard: boolean }>;
+                definirSynchro: (params: { active: boolean; acteurUserId: number }) => Promise<{ active: boolean; depuis: string | null; enAttente: number; refuses: number; plusAncienAt: string | null; dernierEnvoiAt: string | null; enRetard: boolean }>;
                 navigationMode: () => Promise<'menu' | 'flottante'>;
                 definirNavigationMode: (mode: string) => Promise<'menu' | 'flottante'>;
                 synchroniserMaintenant: () => Promise<{

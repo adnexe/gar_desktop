@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { enIso, envoyerAvecReparationVoyage, LIMITE_PAR_CYCLE, SQL_EN_ATTENTE, synchroActive, uuidVoyageDe, VoyageRefuse, voyageManquant } from '../electron/sync/fileAttente.ts';
+import { enIso, envoisEnRetard, envoyerAvecReparationVoyage, LIMITE_PAR_CYCLE, SQL_EN_ATTENTE, synchroActive, uuidVoyageDe, VoyageRefuse, voyageManquant } from '../electron/sync/fileAttente.ts';
 
 function nouvelleFile() {
     const db = new DatabaseSync(':memory:');
@@ -190,5 +190,18 @@ assert.equal(synchroActive('1'), true);
 assert.equal(synchroActive('true'), true);
 assert.equal(synchroActive('off'), true, 'seul \'0\' coupe : pas d\'interprétation hasardeuse');
 assert.equal(synchroActive('0'), false);
+
+// --- Alerte « envois en retard » -------------------------------------------------------------------
+const t0 = new Date('2026-12-21T12:00:00.000Z');
+const avant = (minutes) => new Date(t0.getTime() - minutes * 60_000).toISOString();
+const cas = (enAttente, attente, envoi, active = true) =>
+    envoisEnRetard({ active, enAttente, plusAncienAt: avant(attente), dernierEnvoiAt: envoi === null ? null : avant(envoi), maintenant: t0 });
+assert.equal(cas(1, 121, 121), true, 'une seule vente suffit, après 2 h');
+assert.equal(cas(1, 119, 119), false, 'pas avant 2 h');
+assert.equal(cas(1, 600, null), true, 'jamais aucun envoi réussi');
+assert.equal(cas(1, 1, 900), false, 'vente à l\'instant (lendemain matin) : elle est en route');
+assert.equal(cas(8, 300, 5), false, 'des envois passent : un élément bloqué n\'est pas une coupure');
+assert.equal(cas(8, 180, 180, false), false, 'mode test : le bandeau rouge suffit');
+assert.equal(cas(0, 300, 300), false);
 
 console.log('file-attente: OK');

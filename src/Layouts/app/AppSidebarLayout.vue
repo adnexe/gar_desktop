@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
+import AlerteEnvoisEnRetard from '@/Components/AlerteEnvoisEnRetard.vue';
 import AppSidebar from '@/Components/AppSidebar.vue';
 import AppSidebarHeader from '@/Components/AppSidebarHeader.vue';
 import BarreFlottante from '@/Components/BarreFlottante.vue';
@@ -85,6 +86,7 @@ onUnmounted(() => {
             </div>
         </div>
         <BarreFlottante v-if="flottante.value" />
+        <AlerteEnvoisEnRetard />
         <CommandePalette />
     </div>
 </template>

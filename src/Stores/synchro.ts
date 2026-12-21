@@ -6,6 +6,9 @@ export interface EtatSynchro {
     depuis: string | null;
     enAttente: number;
     refuses: number;
+    plusAncienAt: string | null;
+    dernierEnvoiAt: string | null;
+    enRetard: boolean;
 }
 
 // État de l'interrupteur « Synchronisation » (Paramètres). Partagé entre le
@@ -17,12 +20,20 @@ export const useSynchroStore = defineStore('synchro', () => {
     const depuis = ref<string | null>(null);
     const enAttente = ref(0);
     const refuses = ref(0);
+    const plusAncienAt = ref<string | null>(null);
+    const dernierEnvoiAt = ref<string | null>(null);
+    const enRetard = ref(false);
+    // « Plus tard » : partagé par tous les écrans, l'alerte revient ensuite.
+    const alerteReporteeJusqua = ref(0);
 
     function appliquer(etat: EtatSynchro): void {
         active.value = etat.active;
         depuis.value = etat.depuis;
         enAttente.value = etat.enAttente;
         refuses.value = etat.refuses;
+        plusAncienAt.value = etat.plusAncienAt ?? null;
+        dernierEnvoiAt.value = etat.dernierEnvoiAt ?? null;
+        enRetard.value = etat.enRetard === true;
     }
 
     async function charger(): Promise<void> {
@@ -37,5 +48,9 @@ export const useSynchroStore = defineStore('synchro', () => {
         appliquer(await window.api.config.definirSynchro({ active: actif, acteurUserId }));
     }
 
-    return { active, depuis, enAttente, refuses, charger, definir };
+    function reporterAlerte(minutes: number): void {
+        alerteReporteeJusqua.value = Date.now() + minutes * 60_000;
+    }
+
+    return { active, depuis, enAttente, refuses, plusAncienAt, dernierEnvoiAt, enRetard, alerteReporteeJusqua, charger, definir, reporterAlerte };
 });

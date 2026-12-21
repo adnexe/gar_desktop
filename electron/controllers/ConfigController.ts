@@ -9,7 +9,7 @@ import { enregistrerCalibrationImpression, lireCalibrationImpression, type Calib
 import { UserRepository } from '../repositories/UserRepository';
 import { ConfigRepository } from '../repositories/ConfigRepository';
 import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
-import { CLE_SYNCHRO_ACTIVE, CLE_SYNCHRO_COUPEE_DEPUIS, synchroActive } from '../sync/fileAttente';
+import { CLE_DERNIER_ENVOI_REUSSI, CLE_SYNCHRO_ACTIVE, CLE_SYNCHRO_COUPEE_DEPUIS, envoisEnRetard, synchroActive } from '../sync/fileAttente';
 import { syncEngine } from '../sync/SyncEngine';
 
 /**
@@ -169,12 +169,22 @@ export const ConfigController = {
     },
     // Interrupteur de synchronisation (tests, formation). Lisible par tous les postes
     // connectés pour afficher le bandeau d'avertissement, modifiable par le super admin seul.
-    synchroEtat: () => ({
-        active: synchroActive(configLocale.obtenir(CLE_SYNCHRO_ACTIVE)),
-        depuis: configLocale.obtenir(CLE_SYNCHRO_COUPEE_DEPUIS) ?? null,
-        enAttente: fileSync.compterEnAttente(),
-        refuses: fileSync.compterEnErreur(),
-    }),
+    synchroEtat: () => {
+        const active = synchroActive(configLocale.obtenir(CLE_SYNCHRO_ACTIVE));
+        const file = fileSync.etat();
+        // Postes déjà installés : tant qu'aucun envoi n'a été noté, on lit la file.
+        const dernierEnvoiAt = configLocale.obtenir(CLE_DERNIER_ENVOI_REUSSI) ?? file.derniere_reussite_at;
+
+        return {
+            active,
+            depuis: configLocale.obtenir(CLE_SYNCHRO_COUPEE_DEPUIS) ?? null,
+            enAttente: file.en_attente,
+            refuses: file.en_erreur,
+            plusAncienAt: file.plus_ancien_at,
+            dernierEnvoiAt,
+            enRetard: envoisEnRetard({ active, enAttente: file.en_attente, plusAncienAt: file.plus_ancien_at, dernierEnvoiAt }),
+        };
+    },
     definirSynchro: (params: { active: boolean; acteurUserId?: number | null }) => {
         verifierSuperAdmin(params.acteurUserId);
 

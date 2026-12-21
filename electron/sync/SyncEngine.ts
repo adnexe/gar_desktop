@@ -8,7 +8,7 @@ import { BootstrapService } from '../services/BootstrapService';
 import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { UserRepository } from '../repositories/UserRepository';
 import { eventBus } from './EventBus';
-import { CLE_SYNCHRO_ACTIVE, envoyerAvecReparationVoyage, synchroActive, VoyageRefuse } from './fileAttente';
+import { CLE_DERNIER_ENVOI_REUSSI, CLE_SYNCHRO_ACTIVE, envoyerAvecReparationVoyage, synchroActive, VoyageRefuse } from './fileAttente';
 
 type LigneSync = {
     id: number;
@@ -159,6 +159,8 @@ export class SyncEngine {
                 try {
                     await this.envoyerAvecReparation(token, ligne, operation);
                     this.repo.marquerSynchronise(ligne.id);
+                    // Envoi réellement reçu par l'admin (les lignes ignorées plus haut n'en sont pas).
+                    this.config.definir(CLE_DERNIER_ENVOI_REUSSI, new Date().toISOString());
                     if (ligne.entite === 'users') {
                         this.users.marquerActionSynchronisee(operation.payload);
                     }
