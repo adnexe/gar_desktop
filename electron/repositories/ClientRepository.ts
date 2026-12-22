@@ -37,7 +37,11 @@ function normaliserTelephone(telephone: string | null | undefined) {
 }
 
 export class ClientRepository {
-    parTelephone(telephone: string, source = 'ticket'): ClientRow | null {
+    // Le numero identifie le client, quel que soit le guichet. Filtrer en plus
+    // sur la source rendait invisible, au moment de la recherche, un habitue
+    // du courrier : l'agent ressaisissait tout, et la caisse se retrouvait avec
+    // deux fiches pour la meme personne.
+    parTelephone(telephone: string): ClientRow | null {
         const telephoneNettoye = telephone.trim();
         const telephoneNormalise = normaliserTelephone(telephoneNettoye);
         if (!telephoneNettoye && !telephoneNormalise) return null;
@@ -45,19 +49,19 @@ export class ClientRepository {
         const sql = telephoneNormalise
             ? `SELECT id, uuid, nom, prenoms, telephone, cni, source
                FROM clients
-               WHERE source = ?
-                 AND (telephone = ?
-                  OR REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telephone, ''), ' ', ''), '-', ''), '.', ''), '/', ''), '(', ''), ')', ''), '+', '') = ?)
+               WHERE telephone = ?
+                  OR REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(telephone, ''), ' ', ''), '-', ''), '.', ''), '/', ''), '(', ''), ')', ''), '+', '') = ?
+               ORDER BY id
                LIMIT 1`
-            : 'SELECT id, uuid, nom, prenoms, telephone, cni, source FROM clients WHERE source = ? AND telephone = ? LIMIT 1';
-        const params = telephoneNormalise ? [source, telephoneNettoye, telephoneNormalise] : [source, telephoneNettoye];
+            : 'SELECT id, uuid, nom, prenoms, telephone, cni, source FROM clients WHERE telephone = ? ORDER BY id LIMIT 1';
+        const params = telephoneNormalise ? [telephoneNettoye, telephoneNormalise] : [telephoneNettoye];
         const ligne = getDb().prepare(sql).get(...params) as ClientRow | undefined;
 
         return ligne ?? null;
     }
 
     exporterParTelephone(telephone: string): ClientServeur | null {
-        const client = this.parTelephone(telephone, 'ticket');
+        const client = this.parTelephone(telephone);
         if (!client) return null;
 
         return getDb()
@@ -73,9 +77,9 @@ export class ClientRepository {
         const telephone = client.telephone?.trim() || null;
         const source = client.source === 'courrier' ? 'courrier' : 'ticket';
         const existantParUuid = db
-            .prepare('SELECT id FROM clients WHERE uuid = ? AND source = ? LIMIT 1')
-            .get(client.uuid, source) as { id: number } | undefined;
-        const existantParTelephone = !existantParUuid && telephone ? this.parTelephone(telephone, source) : null;
+            .prepare('SELECT id FROM clients WHERE uuid = ? LIMIT 1')
+            .get(client.uuid) as { id: number } | undefined;
+        const existantParTelephone = !existantParUuid && telephone ? this.parTelephone(telephone) : null;
         const id = existantParUuid?.id ?? existantParTelephone?.id ?? null;
         const payload = {
             uuid: client.uuid,
@@ -89,17 +93,19 @@ export class ClientRepository {
         };
 
         if (id) {
+            // La fiche garde son uuid et sa source d'origine : les reecrire
+            // avec ceux du serveur ferait entrer en collision deux fiches
+            // locales, et ferait basculer la source a chaque import.
+            const { uuid: _uuid, source: _source, created_at: _creation, ...champs } = payload;
             db.prepare(
                 `UPDATE clients
-                 SET uuid = @uuid,
-                     nom = @nom,
+                 SET nom = @nom,
                      prenoms = @prenoms,
                      telephone = @telephone,
                      cni = @cni,
-                     source = @source,
                      updated_at = @updated_at
                  WHERE id = @id`,
-            ).run({ ...payload, id });
+            ).run({ ...champs, id });
 
             return id;
         }
@@ -118,8 +124,10 @@ export class ClientRepository {
         const aDesInfos = infos.nom || infos.prenoms || infos.telephone || infos.cni;
         if (!aDesInfos) return null;
 
+        // Un numero deja connu, c'est le meme client : on reprend sa fiche au
+        // lieu d'en ouvrir une deuxieme pour le guichet du jour.
         if (infos.telephone) {
-            const existant = this.parTelephone(infos.telephone, source);
+            const existant = this.parTelephone(infos.telephone);
             if (existant) return this.mettreAJourSiBesoin(existant, infos);
         }
 

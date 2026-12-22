@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { watchDebounced } from '@vueuse/core';
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { Check, Mail, Package, Plus, Send, Trash2, UserRound, X } from '@lucide/vue';
+import { Check, Mail, Package, Plus, Printer, Send, Trash2, UserRound, X } from '@lucide/vue';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
+import { Spinner } from '@/Components/ui/spinner';
 import {
     Select,
     SelectContent,
@@ -14,12 +15,14 @@ import {
 } from '@/Components/ui/select';
 import CourrierRecu from '@/Components/courrier/CourrierRecu.vue';
 import { useConfigStore, type CompagnieLocale } from '@/Stores/config';
-import { hauteurZoneImpressionMm } from '@/lib/impression';
+import { attendreRenduImpression, hauteurZoneImpressionMm } from '@/lib/impression';
+import { construireLienSuiviDepuisPoste } from '@/lib/suiviPublic';
 import { useSessionStore } from '@/Stores/session';
 import type { CourrierDuJour } from '@/types/courrier';
+import { nombre, sommeMontants } from '@/lib/montant';
 
 interface Ville { id: number; uuid: string; nom: string }
-interface Agence { id: number; uuid: string; nom: string; ville_id: number }
+interface Agence { id: number; uuid: string; nom: string; ville_id: number; telephone: string | null }
 interface VoyageOption { id: number; uuid: string; date_depart: string; heure_depart: string; itineraire_nom: string | null }
 interface LigneColis { nom: string; type: string; quantite: number; prix: number }
 
@@ -40,6 +43,8 @@ const config = useConfigStore();
 const session = useSessionStore();
 
 const villes = ref<Ville[]>([]);
+// On ne peut pas envoyer un courrier vers la ville où l'on se trouve déjà.
+const villesDestinationsPossibles = computed(() => villes.value.filter((v) => v.id !== config.agence?.ville_id));
 const villeArriveeId = ref<number | null>(null);
 const agencesDestination = ref<Agence[]>([]);
 const agenceArriveeId = ref<number | null>(null);
@@ -67,9 +72,11 @@ const expeditionManuelle = ref(false);
 const enregistrement = ref(false);
 const erreur = ref('');
 const recu = ref<{
+    uuid: string;
     numero_courrier: string;
     destination: string;
     agence_arrivee: string | null;
+    agence_arrivee_telephone: string | null;
     voyage: string | null;
     expediteur: string;
     expediteur_nom: string;
@@ -82,13 +89,15 @@ const recu = ref<{
     montant_colis: number;
     montant_total: number;
     agence_depart: string | null;
+    agence_depart_telephone: string | null;
     agent: string | null;
     created_at: string;
+    suivi_url: string | null;
     compagnie: CompagnieLocale | null;
 } | null>(null);
 let intervalleVoyages: ReturnType<typeof setInterval> | null = null;
 
-const montantColis = computed(() => colisListe.value.reduce((s, c) => s + c.quantite * c.prix, 0));
+const montantColis = computed(() => sommeMontants(colisListe.value, (c) => nombre(c.quantite) * nombre(c.prix)));
 
 // Le client ne paie QUE les frais d'expédition (la valeur des colis est
 // une valeur déclarée, affichée à part mais jamais encaissée).
@@ -143,7 +152,6 @@ const nbColis = computed(() => colisListe.value.reduce((s, c) => s + c.quantite,
 const peutEnvoyer = computed(() =>
     !!config.agence &&
     !!villeArriveeId.value &&
-    !!agenceArriveeId.value &&
     expediteur.nom.trim().length > 0 &&
     expediteur.telephone.trim().length > 0 &&
     destinataire.nom.trim().length > 0 &&
@@ -210,18 +218,33 @@ function libelleVoyage(v: VoyageOption) {
     return `${v.date_depart} ${v.heure_depart} · ${v.itineraire_nom ?? ''}`;
 }
 
-function dateHeureRecu() {
-    return new Date().toLocaleString('fr-FR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
-}
-
 function nomComplet(personne: { nom: string; prenoms: string }) {
     return [personne.prenoms, personne.nom].filter(Boolean).join(' ').trim();
+}
+
+// Après un envoi réussi, on garde le dernier reçu en mémoire : le bloc
+// « Dernier courrier » permet de réimprimer reçu ou étiquette.
+function resetSaisie() {
+    villeArriveeId.value = null;
+    agenceArriveeId.value = null;
+    agencesDestination.value = [];
+    voyageId.value = null;
+    expediteur.nom = '';
+    expediteur.prenoms = '';
+    expediteur.telephone = '';
+    destinataire.nom = '';
+    destinataire.prenoms = '';
+    destinataire.telephone = '';
+    nouveauColis.nom = '';
+    nouveauColis.type = 'petit';
+    nouveauColis.quantite = 1;
+    nouveauColis.prix = 0;
+    colisListe.value = [];
+    prixExpedition.value = null;
+    pourcentageExpedition.value = 10;
+    expeditionManuelle.value = false;
+    confirmationOuverte.value = false;
+    erreur.value = '';
 }
 
 function resetTout() {
@@ -269,15 +292,32 @@ async function imprimer(partie: 'recu' | 'etiquette'): Promise<ResultatImpressio
     partieImpression.value = partie;
     try {
         await nextTick();
+        // Indispensable : sans cette attente, la premiere impression capture
+        // une page pas encore mise en page et sort tronquee.
+        await attendreRenduImpression();
         return await window.api.impression.imprimerRecu(hauteurZoneImpressionMm());
     } finally {
         partieImpression.value = 'tout';
     }
 }
 
+async function reimprimer(partie: 'recu' | 'etiquette') {
+    if (!recu.value) return;
+
+    erreur.value = '';
+    try {
+        const impression = await imprimer(partie);
+        if (!impression.ok) {
+            erreur.value = `${partie === 'recu' ? 'Reçu' : 'Étiquette'} non imprimé(e) : ${impression.erreur ?? 'Impression non confirmée par le système.'}`;
+        }
+    } catch (e) {
+        erreur.value = `${partie === 'recu' ? 'Reçu' : 'Étiquette'} non imprimé(e) : ${messageErreurInconnue(e, "L'impression n'a pas pu être lancée.")}`;
+    }
+}
+
 async function envoyer() {
-    if (!config.agence || !villeArriveeId.value || !agenceArriveeId.value || !session.userId) {
-        erreur.value = "Choisissez la ville et l'agence de destination.";
+    if (!config.agence || !villeArriveeId.value || !session.userId) {
+        erreur.value = 'Choisissez la ville de destination.';
         return;
     }
 
@@ -306,12 +346,12 @@ async function envoyer() {
             colis: colisListe.value.map((c) => ({ nom: c.nom, type: c.type, quantite: c.quantite, prix: c.prix })),
         })) as {
             ok: boolean;
-            courrier?: { uuid: string; numeroCourrier: string; montantColis: number; montantTotal: number };
+            courrier?: { uuid: string; numeroCourrier: string; montantColis: number; montantTotal: number; created_at: string };
             erreur?: string;
         };
 
         if (!reponse.ok || !reponse.courrier) {
-            erreur.value = reponse.erreur ?? "L'enregistrement a échoué.";
+            erreur.value = reponse.erreur ?? "L'enregistrement n'a pas abouti. Réessaie, rien n'a été perdu.";
             confirmationOuverte.value = false;
             return;
         }
@@ -319,13 +359,16 @@ async function envoyer() {
         confirmationOuverte.value = false;
 
         const destination = villes.value.find((v) => v.id === villeArriveeIdActuelle)?.nom ?? '';
-        const agenceNom = agencesDestination.value.find((a) => a.id === agenceArriveeIdActuelle)?.nom ?? null;
+        const agenceDestination = agencesDestination.value.find((a) => a.id === agenceArriveeIdActuelle) ?? null;
         const voyageLabel = voyageSelectionne.value ? libelleVoyage(voyageSelectionne.value) : null;
 
+        const suiviUrl = await construireLienSuiviDepuisPoste('courrier', reponse.courrier.numeroCourrier, reponse.courrier.uuid);
         const dernierRecu = {
+            uuid: reponse.courrier.uuid,
             numero_courrier: reponse.courrier.numeroCourrier,
             destination,
-            agence_arrivee: agenceNom,
+            agence_arrivee: agenceDestination?.nom ?? null,
+            agence_arrivee_telephone: agenceDestination?.telephone ?? null,
             voyage: voyageLabel,
             expediteur: `${nomComplet(expediteur)} (${expediteur.telephone})`.trim(),
             expediteur_nom: nomComplet(expediteur),
@@ -343,8 +386,10 @@ async function envoyer() {
             montant_colis: reponse.courrier.montantColis,
             montant_total: reponse.courrier.montantTotal,
             agence_depart: agenceActuelle.nom,
+            agence_depart_telephone: agenceActuelle.telephone,
             agent: session.nom || null,
-            created_at: dateHeureRecu(),
+            created_at: reponse.courrier.created_at,
+            suivi_url: suiviUrl,
             compagnie: config.compagnie,
         };
         recu.value = dernierRecu;
@@ -394,15 +439,19 @@ async function envoyer() {
         emit('enregistre', {
             uuid: reponse.courrier.uuid,
             numero_courrier: reponse.courrier.numeroCourrier,
-            heure: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+            heure: reponse.courrier.created_at.split(' ')[1],
             destination,
             destinataire: dernierRecu.destinataire_nom,
+            destinataire_telephone: dernierRecu.destinataire_telephone,
+            expediteur: dernierRecu.expediteur_nom,
+            expediteur_telephone: dernierRecu.expediteur_telephone,
             montant_total: reponse.courrier.montantTotal,
+            montant_colis: reponse.courrier.montantColis,
         });
 
-        resetTout();
+        resetSaisie();
     } catch (e) {
-        erreur.value = messageErreurInconnue(e, "Une erreur est survenue lors de l'enregistrement.");
+        erreur.value = messageErreurInconnue(e, "L'enregistrement n'a pas abouti. Réessaie, rien n'a été perdu.");
         confirmationOuverte.value = false;
     } finally {
         enregistrement.value = false;
@@ -425,20 +474,21 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     <Select v-model="villeArriveeId">
                         <SelectTrigger class="h-10 w-full"><SelectValue placeholder="Choisir une ville" /></SelectTrigger>
                         <SelectContent>
-                            <SelectItem v-for="ville in villes" :key="ville.id" :value="ville.id">{{ ville.nom }}</SelectItem>
+                            <SelectItem v-for="ville in villesDestinationsPossibles" :key="ville.id" :value="ville.id">{{ ville.nom }}</SelectItem>
                         </SelectContent>
                     </Select>
                 </div>
                 <div class="space-y-1.5">
-                    <Label>Agence de destination</Label>
+                    <Label>Agence de destination <span class="text-muted-foreground">(facultatif)</span></Label>
                     <Select v-model="agenceArriveeId" :disabled="!villeArriveeId">
-                        <SelectTrigger class="h-10 w-full"><SelectValue placeholder="Choisir une agence" /></SelectTrigger>
+                        <SelectTrigger class="h-10 w-full"><SelectValue placeholder="Aucune agence précise" /></SelectTrigger>
                         <SelectContent>
+                            <SelectItem :value="null">Aucune agence précise</SelectItem>
                             <SelectItem v-for="a in agencesDestination" :key="a.id" :value="a.id">{{ a.nom }}</SelectItem>
                         </SelectContent>
                     </Select>
                     <p v-if="villeArriveeId && agencesDestination.length === 0" class="text-xs text-muted-foreground">
-                        Aucune agence dans cette ville.
+                        Aucune agence dans cette ville — le colis sera retirable dans n'importe laquelle.
                     </p>
                 </div>
                 <div class="space-y-1.5">
@@ -453,7 +503,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
             </div>
 
             <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div class="rounded-xl border-2 p-5">
+                <div class="rounded-[14px] border-2 p-5">
                     <p class="mb-3 flex items-center gap-2 text-base font-semibold">
                         <UserRound class="size-5" /> Expéditeur
                     </p>
@@ -473,7 +523,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </div>
                 </div>
 
-                <div class="rounded-xl border-2 p-5">
+                <div class="rounded-[14px] border-2 p-5">
                     <p class="mb-3 flex items-center gap-2 text-base font-semibold">
                         <Mail class="size-5" /> Destinataire
                     </p>
@@ -494,7 +544,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </div>
             </div>
 
-            <div class="rounded-xl border p-5">
+            <div class="rounded-[14px] border carte-douce p-5">
                 <p class="mb-3 flex items-center gap-2 text-base font-semibold"><Package class="size-5" /> Colis</p>
 
                 <div class="flex flex-wrap items-end gap-2">
@@ -592,11 +642,22 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     />
                     <p class="text-xs text-muted-foreground">= {{ pourcentageExpedition }} % de la valeur des colis — modifiable.</p>
                 </div>
-                <div class="rounded-lg border bg-muted/30 px-4 py-3 text-right text-sm lg:justify-self-end">
+                <div class="rounded-[14px] border carte-douce bg-muted/30 px-4 py-3 text-right text-sm lg:justify-self-end">
                     <p class="text-muted-foreground">Valeur des colis : {{ formatMontant(montantColis) }}</p>
                     <p class="text-muted-foreground">Frais d'expédition : {{ formatMontant(prixExpedition ?? 0) }}</p>
                     <p class="mt-1 border-t pt-1 text-xl font-semibold">Total à payer : {{ formatMontant(montantTotal) }}</p>
                 </div>
+            </div>
+
+            <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border carte-douce border-primary/30 bg-primary/5 p-4">
+                <div>
+                    <p class="text-sm font-semibold">Dernier courrier enregistré : {{ recu.numero_courrier }}</p>
+                    <p class="text-sm text-muted-foreground">{{ recu.destination }} · {{ recu.destinataire_nom }}</p>
+                </div>
+                <Button variant="outline" @click="reimprimer('etiquette')">
+                    <Printer />
+                    Réimprimer étiquette (talon)
+                </Button>
             </div>
         </div>
 
@@ -612,11 +673,11 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
         <!-- Confirmation en surimpression : reste dans le formulaire (pas de
              modale imbriquée) pour un comportement identique web / desktop. -->
         <div v-if="confirmationOuverte" class="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div class="w-full max-w-md rounded-xl border bg-background p-5 shadow-xl">
+            <div class="w-full max-w-md rounded-[14px] border carte-douce bg-background p-5 shadow-xl">
                 <h3 class="text-lg font-semibold">Confirmer l'envoi du courrier ?</h3>
                 <p class="mt-1 text-sm text-muted-foreground">Vérifiez les informations avant d'imprimer le reçu.</p>
 
-                <div class="mt-3 space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
+                <div class="mt-3 space-y-1.5 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm">
                     <div class="flex justify-between">
                         <span class="text-muted-foreground">Destination</span>
                         <span class="font-medium">{{ villeArriveeNom }}<span v-if="agenceArriveeNom"> — {{ agenceArriveeNom }}</span></span>
@@ -645,7 +706,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                         Fermer
                     </Button>
                     <Button :disabled="enregistrement" @click="envoyer">
-                        <Check />
+                        <Spinner v-if="enregistrement" />
+                        <Check v-else />
                         {{ enregistrement ? 'Enregistrement…' : 'Confirmer' }}
                     </Button>
                 </div>

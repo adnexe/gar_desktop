@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { watchDebounced } from '@vueuse/core';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { Check, Printer, Search, X } from '@lucide/vue';
 import { Button } from '@/Components/ui/button';
 import {
@@ -12,6 +13,7 @@ import {
 } from '@/Components/ui/dialog';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
+import { Spinner } from '@/Components/ui/spinner';
 import {
     Select,
     SelectContent,
@@ -21,7 +23,8 @@ import {
 } from '@/Components/ui/select';
 import BagageRecu from '@/Components/bagage/BagageRecu.vue';
 import { useConfigStore, type CompagnieLocale } from '@/Stores/config';
-import { hauteurZoneImpressionMm } from '@/lib/impression';
+import { attendreRenduImpression, hauteurZoneImpressionMm } from '@/lib/impression';
+import { construireLienSuiviDepuisPoste } from '@/lib/suiviPublic';
 import { useSessionStore } from '@/Stores/session';
 import type { BagageDuJour } from '@/types/bagage';
 
@@ -59,9 +62,31 @@ const ticket = ref<TicketTrouve | null>(null);
 const rechercheEffectuee = ref(false);
 
 const villes = ref<Ville[]>([]);
+// On ne peut pas envoyer un bagage vers la ville où l'on se trouve déjà.
+const villesDestinationsPossibles = computed(() => villes.value.filter((v) => v.id !== config.agence?.ville_id));
 const villeArriveeId = ref<number | null>(null);
 const voyagesAgence = ref<VoyageOption[]>([]);
 const voyageId = ref<number | null>(null);
+
+// Client facultatif saisi au comptoir : prérempli depuis le ticket trouvé ou
+// par recherche téléphone (comme le formulaire courrier), sinon saisie libre.
+const client = reactive({ nom: '', prenoms: '', telephone: '' });
+type ClientRecherche = { nom: string | null; prenoms: string | null };
+
+watchDebounced(() => client.telephone, async (telephone) => {
+    const telephoneRecherche = telephone.trim();
+    if (!telephoneRecherche || telephoneRecherche.length < 3) return;
+
+    try {
+        const donnees = (await window.api.vente.rechercherClient(telephoneRecherche)) as ClientRecherche | null;
+        if (client.telephone.trim() !== telephoneRecherche || !donnees) return;
+
+        client.nom = donnees.nom ?? client.nom;
+        client.prenoms = donnees.prenoms ?? client.prenoms;
+    } catch {
+        // Une panne de recherche ne doit pas bloquer la saisie manuelle.
+    }
+}, { debounce: 300 });
 
 const montant = ref<number | null>(null);
 const valeur = ref<number | null>(null);
@@ -69,6 +94,7 @@ const description = ref('');
 const erreur = ref('');
 const enCours = ref(false);
 const recu = ref<{
+    uuid: string;
     numero_bagage: string;
     numero_ticket: string | null;
     numero_place: number | null;
@@ -76,15 +102,18 @@ const recu = ref<{
     destination: string | null;
     voyage: string | null;
     client: string | null;
+    client_telephone: string | null;
     valeur: number | null;
     montant: number;
     description: string | null;
     agence: string | null;
+    agence_telephone: string | null;
     agent: string | null;
     created_at: string;
+    suivi_url: string | null;
     compagnie: CompagnieLocale | null;
 } | null>(null);
-const modeImpression = ref<'recu' | 'talon'>('recu');
+const modeImpression = ref<'tout' | 'recu' | 'talon'>('tout');
 const confirmationOuverte = ref(false);
 let intervalleVoyages: ReturnType<typeof setInterval> | null = null;
 
@@ -92,9 +121,11 @@ const destinationNom = computed(() => villes.value.find((v) => v.id === villeArr
 const voyageSelectionne = computed(() => voyagesAgence.value.find((v) => v.id === voyageId.value) ?? null);
 const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + ' FCFA';
 
-const clientNomComplet = computed(() =>
-    ticket.value ? `${ticket.value.client_prenoms ?? ''} ${ticket.value.client_nom ?? ''}`.trim() || 'Client anonyme' : '',
-);
+const clientNomComplet = computed(() => {
+    const saisie = `${client.prenoms} ${client.nom}`.trim();
+    if (saisie) return saisie;
+    return ticket.value ? `${ticket.value.client_prenoms ?? ''} ${ticket.value.client_nom ?? ''}`.trim() || 'Client anonyme' : '';
+});
 
 async function chargerVoyagesAgence() {
     if (!config.agence) {
@@ -145,20 +176,13 @@ async function rechercher() {
 
     villeArriveeId.value = ticket.value.ville_arrivee_id;
     voyageId.value = ticket.value.voyage_id;
+    client.nom = ticket.value.client_nom ?? '';
+    client.prenoms = ticket.value.client_prenoms ?? '';
+    client.telephone = ticket.value.client_telephone ?? '';
 }
 
 function libelleVoyage(v: VoyageOption) {
     return `${v.date_depart} ${v.heure_depart} · ${v.itineraire_nom ?? ''}`;
-}
-
-function dateHeureRecu() {
-    return new Date().toLocaleString('fr-FR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
 }
 
 function voyageRecu() {
@@ -176,6 +200,9 @@ function resetSaisie() {
     rechercheEffectuee.value = false;
     villeArriveeId.value = null;
     voyageId.value = null;
+    client.nom = '';
+    client.prenoms = '';
+    client.telephone = '';
     montant.value = null;
     valeur.value = null;
     description.value = '';
@@ -186,7 +213,7 @@ function resetSaisie() {
 function resetTout() {
     resetSaisie();
     recu.value = null;
-    modeImpression.value = 'recu';
+    modeImpression.value = 'tout';
     void chargerVoyagesAgence();
 }
 
@@ -202,24 +229,26 @@ function messageErreurInconnue(e: unknown, defaut: string) {
         .replace(/^Error invoking remote method "[^"]+": Error: /, '');
 }
 
-async function lancerImpression(): Promise<ResultatImpression> {
-    await nextTick();
-    return await window.api.impression.imprimerRecu(hauteurZoneImpressionMm());
-}
-
-async function imprimerRecu(): Promise<ResultatImpression> {
-    modeImpression.value = 'recu';
-    return await lancerImpression();
+async function imprimer(partie: 'recu' | 'talon'): Promise<ResultatImpression> {
+    modeImpression.value = partie;
+    try {
+        await nextTick();
+        // Indispensable : sans cette attente, la premiere impression capture
+        // une page pas encore mise en page et sort tronquee.
+        await attendreRenduImpression();
+        return await window.api.impression.imprimerRecu(hauteurZoneImpressionMm());
+    } finally {
+        modeImpression.value = 'tout';
+    }
 }
 
 async function imprimerTalon() {
     if (!recu.value) return;
 
     erreur.value = '';
-    modeImpression.value = 'talon';
 
     try {
-        const impression = await lancerImpression();
+        const impression = await imprimer('talon');
         if (!impression.ok) {
             erreur.value = `Talon non imprimé : ${impression.erreur ?? 'Impression non confirmée par le système.'}`;
         }
@@ -246,15 +275,20 @@ async function enregistrer() {
             villeArriveeId: villeArriveeId.value,
             voyageId: voyageId.value,
             voyageUuid: ticket.value?.voyage_uuid ?? voyageSelectionne.value?.uuid ?? null,
+            client: {
+                nom: client.nom.trim() || null,
+                prenoms: client.prenoms.trim() || null,
+                telephone: client.telephone.trim() || null,
+            },
             userId,
             agentId: session.agentId,
             description: description.value || null,
             valeur: valeur.value,
             montant: montantActuel,
-        })) as { ok: boolean; bagage?: { uuid: string; numero_bagage: string }; erreur?: string };
+        })) as { ok: boolean; bagage?: { uuid: string; numero_bagage: string; created_at: string }; erreur?: string };
 
         if (!reponse.ok || !reponse.bagage) {
-            erreur.value = reponse.erreur ?? "L'enregistrement a échoué.";
+            erreur.value = reponse.erreur ?? "L'enregistrement n'a pas abouti. Réessaie, rien n'a été perdu.";
             confirmationOuverte.value = false;
             return;
         }
@@ -263,7 +297,9 @@ async function enregistrer() {
 
         const reference = ticket.value ? `Ticket ${ticket.value.numero_ticket}` : 'Sans ticket';
         const destination = villes.value.find((v) => v.id === villeArriveeId.value)?.nom ?? null;
+        const suiviUrl = await construireLienSuiviDepuisPoste('bagage', reponse.bagage.numero_bagage, reponse.bagage.uuid);
         const dernierRecu = {
+            uuid: reponse.bagage.uuid,
             numero_bagage: reponse.bagage.numero_bagage,
             numero_ticket: ticket.value?.numero_ticket ?? null,
             numero_place: ticket.value?.numero_place ?? null,
@@ -271,19 +307,22 @@ async function enregistrer() {
             destination,
             voyage: voyageRecu(),
             client: clientNomComplet.value || null,
+            client_telephone: client.telephone.trim() || ticket.value?.client_telephone || null,
             valeur: valeur.value,
             montant: montantActuel,
             description: description.value || null,
             agence: agenceActuelle.nom,
+            agence_telephone: agenceActuelle.telephone,
             agent: session.nom || null,
-            created_at: dateHeureRecu(),
+            created_at: reponse.bagage.created_at,
+            suivi_url: suiviUrl,
             compagnie: config.compagnie,
         };
         recu.value = dernierRecu;
 
         let impression: ResultatImpression;
         try {
-            impression = await imprimerRecu();
+            impression = await imprimer('recu');
         } catch (e) {
             impression = {
                 ok: false,
@@ -305,6 +344,21 @@ async function enregistrer() {
             return;
         }
 
+        // Le reçu client est sorti : le talon à coller sur le bagage part en
+        // second job (l'imprimante coupe entre les deux). Son échec n'annule
+        // pas l'enregistrement, on avertit simplement.
+        try {
+            await window.api.diagnostic?.log?.('info', 'Impression talon bagage automatique', {
+                numero_bagage: reponse.bagage.numero_bagage,
+            });
+            const talon = await imprimer('talon');
+            if (!talon.ok) {
+                erreur.value = `Le reçu est imprimé, mais le talon n'est pas sorti : ${talon.erreur ?? 'erreur inconnue'}. Utilisez « Réimprimer talon ».`;
+            }
+        } catch (e) {
+            erreur.value = `Le reçu est imprimé, mais le talon n'est pas sorti : ${messageErreurInconnue(e, 'erreur inconnue')}. Utilisez « Réimprimer talon ».`;
+        }
+
         const confirmation = await window.api.bagage.confirmerImpression(reponse.bagage.uuid);
         if (!confirmation.ok) {
             erreur.value = confirmation.erreur
@@ -315,17 +369,19 @@ async function enregistrer() {
         emit('enregistre', {
             uuid: reponse.bagage.uuid,
             numero_bagage: reponse.bagage.numero_bagage,
-            heure: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+            heure: reponse.bagage.created_at.split(' ')[1],
             numero_ticket: dernierRecu.numero_ticket,
             destination,
             description: dernierRecu.description,
             valeur: dernierRecu.valeur,
             montant: dernierRecu.montant,
+            client: dernierRecu.client,
+            client_telephone: dernierRecu.client_telephone,
         });
 
         resetSaisie();
     } catch (e) {
-        erreur.value = messageErreurInconnue(e, "Une erreur est survenue lors de l'enregistrement.");
+        erreur.value = messageErreurInconnue(e, "L'enregistrement n'a pas abouti. Réessaie, rien n'a été perdu.");
         confirmationOuverte.value = false;
     } finally {
         enCours.value = false;
@@ -335,7 +391,7 @@ async function enregistrer() {
 
 <template>
     <div class="flex flex-col gap-5 p-6">
-        <div class="rounded-xl border p-5">
+        <div class="rounded-[14px] border carte-douce p-5">
             <p class="mb-2 text-base font-semibold">Rechercher un ticket <span class="font-normal text-muted-foreground">(facultatif)</span></p>
             <div class="flex gap-2">
                 <Input v-model="code" placeholder="Numéro de ticket" class="h-10 text-base" autofocus @keyup.enter="rechercher" />
@@ -343,7 +399,7 @@ async function enregistrer() {
             </div>
             <p v-if="rechercheEffectuee && !ticket" class="mt-2 text-sm text-destructive">Aucun ticket ne correspond à ce code.</p>
 
-            <div v-if="ticket" class="mt-3 grid grid-cols-2 gap-3 rounded-lg border bg-muted/30 p-3 text-sm sm:grid-cols-4">
+            <div v-if="ticket" class="mt-3 grid grid-cols-2 gap-3 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm sm:grid-cols-4">
                 <div>
                     <p class="text-muted-foreground">Client</p>
                     <p class="font-medium">{{ clientNomComplet }}</p>
@@ -363,7 +419,26 @@ async function enregistrer() {
             </div>
         </div>
 
-        <div class="rounded-xl border p-5">
+        <div class="rounded-[14px] border carte-douce p-5">
+            <p class="mb-2 text-base font-semibold">Client <span class="font-normal text-muted-foreground">(facultatif)</span></p>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div class="space-y-1.5">
+                    <Label for="bagage_client_telephone">Téléphone</Label>
+                    <Input id="bagage_client_telephone" v-model="client.telephone" class="h-10 text-base" />
+                </div>
+                <div class="space-y-1.5">
+                    <Label for="bagage_client_nom">Nom</Label>
+                    <Input id="bagage_client_nom" v-model="client.nom" class="h-10 text-base" />
+                </div>
+                <div class="space-y-1.5">
+                    <Label for="bagage_client_prenoms">Prénoms</Label>
+                    <Input id="bagage_client_prenoms" v-model="client.prenoms" class="h-10 text-base" />
+                </div>
+            </div>
+            <p class="mt-2 text-xs text-muted-foreground">Prérempli depuis le ticket ou par téléphone si le client est déjà connu.</p>
+        </div>
+
+        <div class="rounded-[14px] border carte-douce p-5">
             <p class="mb-3 text-base font-semibold">Destination et voyage</p>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div class="space-y-1.5">
@@ -371,7 +446,7 @@ async function enregistrer() {
                     <Select v-model="villeArriveeId">
                         <SelectTrigger class="h-10 w-full"><SelectValue placeholder="Choisir une ville" /></SelectTrigger>
                         <SelectContent>
-                            <SelectItem v-for="v in villes" :key="v.id" :value="v.id">{{ v.nom }}</SelectItem>
+                            <SelectItem v-for="v in villesDestinationsPossibles" :key="v.id" :value="v.id">{{ v.nom }}</SelectItem>
                         </SelectContent>
                     </Select>
                 </div>
@@ -404,7 +479,7 @@ async function enregistrer() {
 
         <p v-if="erreur" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ erreur }}</p>
 
-        <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+        <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border carte-douce border-primary/30 bg-primary/5 p-4">
             <div>
                 <p class="text-sm font-semibold">Dernier bagage enregistré : {{ recu.numero_bagage }}</p>
                 <p class="text-sm text-muted-foreground">
@@ -414,7 +489,7 @@ async function enregistrer() {
             </div>
             <Button variant="outline" @click="imprimerTalon">
                 <Printer />
-                Imprimer talon
+                Réimprimer talon
             </Button>
         </div>
 
@@ -434,10 +509,14 @@ async function enregistrer() {
                 <DialogDescription>Vérifiez les informations avant d'imprimer le reçu.</DialogDescription>
             </DialogHeader>
 
-            <div class="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
+            <div class="space-y-1.5 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm">
                 <div class="flex justify-between">
                     <span class="text-muted-foreground">Ticket</span>
                     <span class="font-medium">{{ ticket ? ticket.numero_ticket : 'Sans ticket' }}</span>
+                </div>
+                <div v-if="clientNomComplet" class="flex justify-between">
+                    <span class="text-muted-foreground">Client</span>
+                    <span class="font-medium">{{ clientNomComplet }}</span>
                 </div>
                 <div v-if="destinationNom" class="flex justify-between">
                     <span class="text-muted-foreground">Destination</span>
@@ -463,8 +542,9 @@ async function enregistrer() {
                     Fermer
                 </Button>
                 <Button :disabled="enCours" @click="enregistrer">
-                    <Check />
-                    Confirmer
+                    <Spinner v-if="enCours" />
+                    <Check v-else />
+                    {{ enCours ? 'Enregistrement…' : 'Confirmer' }}
                 </Button>
             </DialogFooter>
         </DialogContent>

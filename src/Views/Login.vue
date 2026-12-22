@@ -9,6 +9,8 @@ import { Label } from '@/Components/ui/label';
 import { useConfigStore } from '@/Stores/config';
 import { useSessionStore } from '@/Stores/session';
 
+const versionApp = __APP_VERSION__;
+
 const identifiant = ref('');
 const motDePasse = ref('');
 const enCours = ref(false);
@@ -45,7 +47,7 @@ async function actualiser(silencieux = false) {
         // Le nom/la ville de l'agence ont pu changer côté admin.
         await config.charger();
     } else if (!silencieux) {
-        messageActualisation.value = "Serveur injoignable — l'app utilise les données locales.";
+        messageActualisation.value = resultat.erreur ?? "Serveur injoignable — l'app utilise les données locales.";
     }
 }
 
@@ -92,7 +94,7 @@ function messageErreur(e: unknown, defaut: string) {
 
 <template>
     <div class="flex min-h-screen items-center justify-center overflow-y-auto bg-muted/30 p-4">
-        <form class="w-full max-w-md space-y-4 rounded-xl border bg-background p-8 shadow-sm" @submit.prevent="connecter">
+        <form class="w-full max-w-md space-y-4 rounded-[20px] border carte-douce bg-background p-8 shadow-sm" @submit.prevent="connecter">
             <div class="flex flex-col items-center gap-2 text-center">
                 <div class="flex aspect-square size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
                     <AppLogoIcon class="size-8" />
@@ -128,5 +130,6 @@ function messageErreur(e: unknown, defaut: string) {
             </div>
 
         </form>
+        <p class="fixed inset-x-0 bottom-4 text-center text-xs text-muted-foreground">Adnexe Transport · version {{ versionApp }}</p>
     </div>
 </template>
