@@ -8,7 +8,7 @@ import { BootstrapService } from '../services/BootstrapService';
 import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { UserRepository } from '../repositories/UserRepository';
 import { eventBus } from './EventBus';
-import { CLE_DERNIER_ENVOI_REUSSI, CLE_SYNCHRO_ACTIVE, envoyerAvecReparationVoyage, synchroActive, VoyageRefuse } from './fileAttente';
+import { CLE_DERNIER_ENVOI_REUSSI, CLE_SYNCHRO_ACTIVE, envoyerAvecReparationVoyage, synchroActive, viderEnBoucle, VoyageRefuse } from './fileAttente';
 
 type LigneSync = {
     id: number;
@@ -76,6 +76,31 @@ export class SyncEngine {
         }
 
         this.demarre = false;
+    }
+
+    /** Mode « envoi seul » (tâche planifiée, caisse fermée) : vide la file puis rend la main. */
+    async viderFile(dureeMaxMs: number): Promise<void> {
+        if (this.demarre || !this.synchroActive() || !this.config.obtenir('api_token')) return;
+
+        // Uniquement l'envoi : licence et catalogue seront revérifiés à la prochaine ouverture.
+        this.derniereVerificationLicence = Date.now();
+        this.derniereActualisationCatalogue = Date.now();
+        this.repo.assurerLotsLocauxDansFile();
+
+        const avant = this.repo.compterEnAttente();
+        if (avant === 0) return;
+
+        const fin = Date.now() + dureeMaxMs;
+        await viderEnBoucle({
+            compterEnAttente: () => this.repo.compterEnAttente(),
+            envoyerUnLot: () => this.runCycle(),
+            // La caisse ouverte entre-temps reprend la main avec son propre rythme.
+            continuer: () => !this.demarre && this.synchroActive() && Date.now() < fin,
+        });
+        logger.info(`Envoi en arrière-plan : ${avant} en attente au départ, ${this.repo.compterEnAttente()} à la fin.`);
+
+        // Annule le réveil programmé par le dernier cycle.
+        if (!this.demarre) this.arreter();
     }
 
     synchroActive(): boolean {

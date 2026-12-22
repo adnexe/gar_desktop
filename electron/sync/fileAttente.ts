@@ -150,3 +150,22 @@ export function envoisEnRetard(params: {
 
     return Math.min(minutesDepuis(params.plusAncienAt), minutesDepuis(params.dernierEnvoiAt)) >= RETARD_MINUTES;
 }
+
+/**
+ * Envoie lot après lot tant que la file diminue. S'arrête dès qu'un lot ne fait
+ * rien partir (pas d'Internet, serveur en panne) : on réessaiera plus tard.
+ */
+export async function viderEnBoucle(deps: {
+    compterEnAttente: () => number;
+    envoyerUnLot: () => Promise<void>;
+    continuer: () => boolean;
+}): Promise<void> {
+    let restant = deps.compterEnAttente();
+
+    while (restant > 0 && deps.continuer()) {
+        await deps.envoyerUnLot();
+        const apres = deps.compterEnAttente();
+        if (apres >= restant) return;
+        restant = apres;
+    }
+}

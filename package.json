@@ -58,6 +58,7 @@
         "test:clients-par-numero": "node --experimental-strip-types tests/clients-par-numero.mjs",
         "test:export-ventes": "node --experimental-strip-types tests/export-ventes.mjs",
         "test:file-attente": "node --experimental-strip-types tests/file-attente.mjs",
+        "test:tache-synchro": "node --experimental-strip-types tests/tache-synchro.mjs",
         "postinstall": "electron-rebuild -f -w better-sqlite3",
         "pack": "npm run build && electron-builder --dir",
         "dist": "npm run build && electron-builder",

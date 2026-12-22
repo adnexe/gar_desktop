@@ -467,3 +467,11 @@ Refonte visuelle d'après la maquette `App design system proposalere.zip` (READM
 - Fenêtre au centre de l'écran quand la synchro est active, qu'au moins 1 opération attend et qu'aucun envoi n'a réussi depuis 2 h (`RETARD_MINUTES`), temps application fermée compris. Jamais pendant une saisie : il faut aucune fenêtre ouverte et 1 minute sans activité (immédiat à l'ouverture). Rappel toutes les 2 h.
 - Règle testée : `envoisEnRetard` dans `electron/sync/fileAttente.ts` (seuils `RETARD_*`), `npm run test:file-attente`. Dernier envoi réel noté dans la config locale (`synchro_dernier_envoi_reussi`). Vue : `Components/AlerteEnvoisEnRetard.vue`.
 
+
+## Envoi quand la caisse est fermée (22/12/2026)
+
+- Tâche planifiée Windows `AdnexeSynchro-<compte>` (toutes les 15 min) créée à chaque ouverture de la caisse installée ; elle lance `--synchro-seule` : envoi sans fenêtre, puis fermeture. `electron/sync/tacheSynchro.ts`, `electron/services/TacheSynchroService.ts`, `SyncEngine.viderFile`, `main.ts`.
+- Une seule instance par compte : la tâche s'efface si la caisse est ouverte ; ouvrir la caisse pendant un envoi transforme ce processus en caisse (d'où aucune limite de durée côté Windows).
+- Désinstallation : `build/installer.nsh` supprime la tâche (pas lors d'une mise à jour).
+- Vérifié sur Mac avec un faux serveur admin ; `npm run test:tache-synchro`. **Pas encore vérifié sur Windows** : création de la tâche et désinstallation.
+- Limite : un envoi en arrière-plan ne met pas à jour « Suivi des postes » dans l'admin (chiffre « en attente » rafraîchi à la prochaine ouverture).

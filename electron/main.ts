@@ -9,9 +9,14 @@ import { localNetworkService } from './services/LocalNetworkService';
 import { updateService } from './services/UpdateService';
 import { syncEngine } from './sync/SyncEngine';
 import { posteSuiviService } from './services/PosteSuiviService';
+import { installerTacheSynchro } from './services/TacheSynchroService';
+import { ARGUMENT_SYNCHRO_SEULE } from './sync/tacheSynchro';
 
 const estDev = !app.isPackaged;
 let fermetureEnCours = false;
+// Lancement par la tâche planifiée Windows : envoyer les données, sans fenêtre.
+const envoiSeul = process.argv.includes(ARGUMENT_SYNCHRO_SEULE);
+let caisseDemarree = false;
 
 // L'app s'appelait « gar-desktop » avant d'être renommée « Adnexe Transport » :
 // le dossier de données a changé avec le nom. Au premier lancement sous le
@@ -88,14 +93,28 @@ function creerFenetre(): void {
     }
 }
 
-app.whenReady().then(() => {
-    // Pas de barre de menu (File/Edit/View/Window) : app de caisse plein écran.
-    Menu.setApplicationMenu(null);
-
+function preparerBase(): void {
     migrerDonneesAncienNom();
     // Une mise à jour peut ajouter des tables utilisées dès le premier écran.
     // Le schéma doit donc être prêt avant les IPC, le réseau et la synchro.
     migrer(getDb());
+}
+
+function demarrerCaisse(): void {
+    if (fermetureEnCours) return;
+
+    if (caisseDemarree) {
+        const fenetre = BrowserWindow.getAllWindows()[0];
+        if (!fenetre) return creerFenetre();
+        if (fenetre.isMinimized()) fenetre.restore();
+        fenetre.focus();
+        return;
+    }
+
+    caisseDemarree = true;
+    // Pas de barre de menu (File/Edit/View/Window) : app de caisse plein écran.
+    Menu.setApplicationMenu(null);
+    preparerBase();
 
     // En dev sur macOS, le Dock affiche l'icône Electron par défaut ;
     // packagée, l'app utilise build/icon.icns.
@@ -119,22 +138,56 @@ app.whenReady().then(() => {
     // vers le serveur de production.
     if (!estDev) updateService.demarrer();
     creerFenetre();
+    installerTacheSynchro();
 
     app.on('activate', () => {
         if (fermetureEnCours) return;
         if (BrowserWindow.getAllWindows().length === 0) creerFenetre();
     });
-});
+}
+
+async function demarrerEnvoiSeul(): Promise<void> {
+    // Filet de sécurité : la tâche Windows n'a volontairement aucune limite de durée.
+    setTimeout(() => {
+        if (!caisseDemarree) app.exit(0);
+    }, 8 * 60_000);
+
+    try {
+        preparerBase();
+        await syncEngine.viderFile(5 * 60_000);
+    } catch (erreur) {
+        logger.warn('Envoi en arrière-plan interrompu.', erreur);
+    }
+
+    // app.exit et non app.quit : rien d'autre n'a été démarré, rien à nettoyer.
+    // Si la caisse a été ouverte pendant l'envoi, ce processus est devenu la caisse.
+    if (!caisseDemarree) app.exit(0);
+}
+
+// Une seule instance par compte Windows : deux caisses se disputeraient la même base.
+if (!app.requestSingleInstanceLock()) {
+    app.exit(0);
+} else {
+    app.on('second-instance', (_event, argv) => {
+        // La tâche Windows pendant que la caisse tourne déjà : rien à faire.
+        if (argv.includes(ARGUMENT_SYNCHRO_SEULE)) return;
+        void app.whenReady().then(demarrerCaisse);
+    });
+    void app.whenReady().then(() => (envoiSeul ? demarrerEnvoiSeul() : demarrerCaisse()));
+}
 
 app.on('window-all-closed', () => {
     app.quit();
 });
 
 app.on('before-quit', (event) => {
-    if (fermetureEnCours) return;
+    // En « envoi seul » (arrêt de Windows pendant un envoi), aucun service à fermer.
+    if (fermetureEnCours || !caisseDemarree) return;
 
     event.preventDefault();
     fermetureEnCours = true;
+    // Relancer la caisse pendant qu'elle se ferme doit toujours l'ouvrir.
+    app.releaseSingleInstanceLock();
 
     void nettoyerAvantFermeture().finally(() => {
         app.quit();
