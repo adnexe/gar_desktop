@@ -122,6 +122,13 @@ const api = {
         liste: (agenceId: number, date: string, userId: number) => ipcRenderer.invoke('convoi:liste', agenceId, date, userId),
         creer: (donnees: unknown) => ipcRenderer.invoke('convoi:creer', donnees),
     },
+    versement: {
+        situation: (periode?: { du: string; au: string }) => ipcRenderer.invoke('versement:situation', periode),
+        payer: (demande: { dateVente: string; montant: number; moyen: string }) => ipcRenderer.invoke('versement:payer', demande),
+        statut: (uuid: string) => ipcRenderer.invoke('versement:statut', uuid),
+        abandonner: (uuid: string) => ipcRenderer.invoke('versement:abandonner', uuid),
+        ouvrir: (adresse: string) => ipcRenderer.invoke('versement:ouvrir', adresse),
+    },
     historique: {
         duJour: (agenceId: number, userId?: number | null) => ipcRenderer.invoke('historique:duJour', agenceId, userId),
     },

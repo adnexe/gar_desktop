@@ -142,3 +142,23 @@ export async function envoyerOperationSync(token: string, operation: OperationSy
         },
     });
 }
+
+/** Versement en ligne : le serveur calcule, encaisse et enregistre. Les clés du fournisseur n'arrivent jamais ici. */
+export async function versementAdmin<T>(token: string, action: '' | 'situation' | 'statut' | 'abandonner', payload: Record<string, unknown>): Promise<T> {
+    try {
+        const { data } = await postAdmin<T>(`/api/desktop/versements${action && `/${action}`}`, payload, {
+            timeout: 30000, maxRedirects: 0, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        });
+        return data;
+    } catch (error) {
+        const reponse = axios.isAxiosError(error) ? error.response : undefined;
+        const corps = reponse?.data as { message?: string; errors?: Record<string, string[]> } | undefined;
+        const message = reponse?.status === 422 ? Object.values(corps?.errors ?? {})[0]?.[0] ?? 'Demande refusée par admin.'
+            : reponse?.status === 401 ? 'Actualisez la connexion avec admin depuis les paramètres, puis réessayez.'
+                : reponse?.status === 403 ? corps?.message || 'Votre compte ne permet pas de verser depuis cette gare.'
+                    : reponse?.status === 404 ? 'Admin doit être mis à jour pour le versement en ligne.'
+                        : reponse?.status === 429 ? 'Trop de demandes. Patientez une minute.'
+                            : 'Admin ne répond pas. Vérifiez Internet, puis réessayez.';
+        throw new Error(message);
+    }
+}

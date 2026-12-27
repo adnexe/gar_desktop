@@ -475,3 +475,10 @@ Refonte visuelle d'après la maquette `App design system proposalere.zip` (READM
 - Désinstallation : `build/installer.nsh` supprime la tâche (pas lors d'une mise à jour).
 - Vérifié sur Mac avec un faux serveur admin ; `npm run test:tache-synchro`. **Pas encore vérifié sur Windows** : création de la tâche et désinstallation.
 - Limite : un envoi en arrière-plan ne met pas à jour « Suivi des postes » dans l'admin (chiffre « en attente » rafraîchi à la prochaine ouverture).
+
+## Versement en ligne (27/12/2026)
+
+- Menu Guichet → « Versement » (comptes liés à un agent) : pour chaque journée les ventes par module (tickets, bagages, courrier, international), le total et le reste à verser, paiement Mobile Money par QR code ou navigateur, suivi jusqu'à la confirmation. `src/Views/Versement.vue`, `electron/services/VersementService.ts`.
+- Choix d'une période (du… au…, aujourd'hui par défaut) : une carte par journée avec ses versements ; le reste dû hors période est signalé.
+- Les montants sont calculés par admin ; la caisse envoie d'abord les ventes en attente. Indisponible hors ligne ou si la synchronisation est désactivée.
+- Écran vérifié avec des données fictives ; pas encore essayé avec un vrai paiement.

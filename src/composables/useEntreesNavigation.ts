@@ -20,6 +20,9 @@ export function useEntreesNavigation() {
         if (session.peutModule('courrier') && config.moduleActif('courrier')) guichet.push({ id: 'courrier', titre: 'Courrier', court: 'Courrier', route: 'courrier' });
         if (session.peutModule('courrier_international') && config.moduleActif('courrier_international')) guichet.push({ id: 'intl', titre: 'Courrier international', court: 'Inter.', route: 'courrier-international' });
 
+        // Chacun verse ce qu'il a vendu.
+        if (session.agentId) guichet.push({ id: 'versement', titre: 'Versement', court: 'Versement', route: 'versement' });
+
         const exploitation: EntreeNavigation[] = [];
         if (config.moduleActif('ticket')) {
             exploitation.push(
@@ -44,7 +47,7 @@ export function useEntreesNavigation() {
 
     // Barre flottante : l'essentiel visible (guichet, voyages, historique), le reste dans « Plus ».
     const toutes = computed(() => groupes.value.flatMap((g) => g.entrees));
-    const directes = computed(() => toutes.value.filter((e) => ['tickets', 'bagages', 'courrier', 'intl', 'voyages', 'historique'].includes(e.id)));
+    const directes = computed(() => toutes.value.filter((e) => ['tickets', 'bagages', 'courrier', 'intl', 'versement', 'voyages', 'historique'].includes(e.id)));
     const reste = computed(() => toutes.value.filter((e) => !directes.value.includes(e)));
 
     return { groupes, directes, reste };

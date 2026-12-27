@@ -32,6 +32,7 @@ const router = createRouter({
         { path: '/vehicules', name: 'vehicules', component: () => import('@/Views/Vehicules.vue') },
         { path: '/chauffeurs', name: 'chauffeurs', component: () => import('@/Views/Chauffeurs.vue') },
         { path: '/agents', name: 'agents', component: () => import('@/Views/Agents.vue') },
+        { path: '/versement', name: 'versement', component: () => import('@/Views/Versement.vue') },
         { path: '/historique', name: 'historique', component: () => import('@/Views/Historique.vue') },
         { path: '/parametres', name: 'parametres', component: () => import('@/Views/Parametres.vue') },
         { path: '/profil', name: 'profil', component: () => import('@/Views/Profil.vue') },
@@ -72,6 +73,10 @@ router.beforeEach(async (to) => {
         if (!session.peutModule(module) || !config.moduleActif(module)) {
             return { name: 'dashboard' };
         }
+    }
+    // Le versement est personnel : il faut être un agent de la gare.
+    if (to.name === 'versement' && !session.agentId) {
+        return { name: 'dashboard' };
     }
     if (to.name === 'convois' && !config.moduleActif('convoi')) {
         return { name: 'dashboard' };

@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebC
 import { execFile } from 'node:child_process';
 import { recupererDepuisAdmin, consulterTicketsRecuperes, type RecoveryRequest } from '../services/RecoveryService';
 import { profilConnecte, modifierMotDePasse, type ModificationMotDePasse } from '../services/ProfileService';
+import { versementService, type DemandeVersement } from '../services/VersementService';
 import { enregistrerAdresseAdmin } from '../services/AdminAdresseService';
 import { apiBaseUrl } from '../apiClient';
 import { randomUUID } from 'node:crypto';
@@ -524,6 +525,12 @@ export function enregistrerIpc(): void {
     gerer('config:relancerServeurLocal', ConfigController.relancerServeurLocal);
     gerer('config:nettoyerDonneesTest', ConfigController.nettoyerDonneesTest);
     gerer('config:resetComplet', ConfigController.resetComplet);
+
+    gerer('versement:situation', (periode?: { du: string; au: string }) => versementService.situation(utilisateurConnecteId, periode));
+    gerer('versement:payer', (demande: DemandeVersement) => versementService.payer(utilisateurConnecteId, demande));
+    gerer('versement:statut', (uuid: string) => versementService.statut(utilisateurConnecteId, uuid));
+    gerer('versement:abandonner', (uuid: string) => versementService.abandonner(utilisateurConnecteId, uuid));
+    gerer('versement:ouvrir', (adresse: string) => versementService.ouvrir(adresse));
 
     gerer('auth:profil', () => profilConnecte(utilisateurConnecteId));
     gerer('auth:modifierMotDePasse', (params: ModificationMotDePasse) => {

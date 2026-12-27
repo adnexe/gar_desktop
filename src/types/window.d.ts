@@ -296,6 +296,13 @@ declare global {
                 liste: (agenceId: number, date: string, userId: number) => Promise<{ ok: boolean; data?: unknown[]; erreur?: string }>;
                 creer: (donnees: unknown) => Promise<{ ok: boolean; data?: unknown; erreur?: string }>;
             };
+            versement: {
+                situation: (periode?: { du: string; au: string }) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
+                payer: (demande: { dateVente: string; montant: number; moyen: string }) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
+                statut: (uuid: string) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
+                abandonner: (uuid: string) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
+                ouvrir: (adresse: string) => Promise<{ ok: boolean }>;
+            };
             historique: {
                 duJour: (agenceId: number, userId?: number | null) => Promise<unknown>;
             };

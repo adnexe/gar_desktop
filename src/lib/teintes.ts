@@ -2,7 +2,7 @@
 // `null` = neutre (Paramètres).
 export type IdApp =
     | 'dashboard' | 'tickets' | 'bagages' | 'courrier' | 'intl' | 'voyages' | 'tarifs'
-    | 'vehicules' | 'chauffeurs' | 'convois' | 'agents' | 'historique' | 'parametres';
+    | 'vehicules' | 'chauffeurs' | 'convois' | 'agents' | 'historique' | 'parametres' | 'versement';
 
 export const TEINTES: Record<IdApp, number | null> = {
     dashboard: 275,
@@ -17,6 +17,7 @@ export const TEINTES: Record<IdApp, number | null> = {
     convois: 110,
     agents: 335,
     historique: 60,
+    versement: 135,
     parametres: null,
 };
 
@@ -33,6 +34,7 @@ export const ICONES: Record<IdApp, string> = {
     convois: 'commute',
     agents: 'group',
     historique: 'history',
+    versement: 'payments',
     parametres: 'settings',
 };
 
