@@ -49,9 +49,16 @@ const actions = computed<Action[]>(() => {
 
 // --- Votre journée -------------------------------------------------------------------------
 const totalEncaisse = computed(() => operations.value.reduce((t, o) => t + o.montant, 0));
+const totalMobileMoney = computed(() => operations.value.reduce((t, o) => t + (o.mobileMoney ? o.montant : 0), 0));
 interface Stat { libelle: string; valeur: string; unite: string; note: string; couleurNote: string }
 const stats = computed<Stat[]>(() => {
     const l: Stat[] = [{ libelle: 'Encaissement du jour', valeur: fmt(totalEncaisse.value), unite: 'FCFA', note: `${operations.value.length} opération${operations.value.length > 1 ? 's' : ''}`, couleurNote: 'oklch(0.48 0 0)' }];
+    const partDe = (libelle: string, mobile: boolean, note: string) => {
+        const montant = mobile ? totalMobileMoney.value : totalEncaisse.value - totalMobileMoney.value;
+        l.push({ libelle, valeur: fmt(montant), unite: 'FCFA', note, couleurNote: 'oklch(0.48 0 0)' });
+    };
+    partDe('Espèces', false, 'payé à la caisse');
+    partDe('Mobile money', true, 'payé en ligne');
     const par = (type: TypeOperation, libelle: string, module: Parameters<typeof actif>[0]) => {
         if (!actif(module)) return;
         const lignes = operations.value.filter((o) => o.type === type);
@@ -191,7 +198,7 @@ const reimprimer = (o: OperationDuJour) => router.push({ name: routeDeType[o.typ
                 <div class="flex flex-col gap-2.5">
                     <div class="flex items-center justify-between gap-3">
                         <span class="text-[13px] text-muted-foreground">Encaissements par heure</span>
-                        <span class="flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11.5px] text-muted-foreground" style="background: var(--muted)" title="Chaque barre = le total encaissé pendant l'heure indiquée (14 = de 14 h à 15 h)">
+                        <span class="flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11.5px] text-muted-foreground" style="background: var(--muted)" title="Chaque barre représente le montant encaissé par heure (14 = de 14 h à 15 h)">
                             <Icone nom="schedule" :taille="14" />Heure par heure
                         </span>
                     </div>
@@ -245,7 +252,7 @@ const reimprimer = (o: OperationDuJour) => router.push({ name: routeDeType[o.typ
                     </div>
                     <div class="flex shrink-0 flex-col items-end gap-0.5">
                         <span class="text-[15px] font-semibold tabular-nums">{{ fmt(o.montant) }} F</span>
-                        <span class="inline-flex items-center gap-[5px] text-xs" style="color: oklch(0.45 0 0)"><span class="size-1.5 rounded-full" style="background: var(--etat-ok)" />Payé</span>
+                        <span class="inline-flex items-center gap-[5px] text-xs" style="color: oklch(0.45 0 0)"><span class="size-1.5 rounded-full" style="background: var(--etat-ok)" />Payé · {{ o.mobileMoney ? 'Mobile money' : 'Espèces' }}</span>
                     </div>
                     <button
                         v-if="peutReimprimer(o)"
@@ -261,7 +268,7 @@ const reimprimer = (o: OperationDuJour) => router.push({ name: routeDeType[o.typ
                 </div>
 
                 <div v-if="!ventes.length" class="border-t px-6 py-9 text-center text-sm" style="border-color: oklch(0.95 0 0); color: oklch(0.5 0 0)">
-                    {{ operations.length ? 'Aucune vente ne correspond.' : "Aucune vente pour l'instant aujourd'hui." }}
+                    {{ operations.length ? 'Aucune vente ne correspond.' : "Aucune vente aujourd'hui." }}
                 </div>
                 <button
                     v-if="ventes.length > 6"

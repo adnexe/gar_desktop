@@ -15,6 +15,7 @@ export interface OperationDuJour {
     heure: string; // HH:MM
     detail: string;
     montant: number;
+    mobileMoney?: boolean;
 }
 
 export const APP_DE_TYPE: Record<TypeOperation, IdApp> = { tickets: 'tickets', bagages: 'bagages', courrier: 'courrier', intl: 'intl' };
@@ -54,24 +55,28 @@ export function useOperationsDuJour() {
                 client: texte(t.client) || 'Client', telephone: texte(t.client_telephone), heure: hhmm(t.heure),
                 detail: [texte(t.trajet), t.numero_place ? `place ${t.numero_place}` : ''].filter(Boolean).join(' · '),
                 montant: typeof t.total === 'number' ? t.total : nombre(t.montant as number) + nombre(t.timbre as number),
+                mobileMoney: t.mode_paiement === 'mobile_money',
             })),
             ...bagages.map((b): OperationDuJour => ({
                 uuid: texte(b.uuid), type: 'bagages', ref: texte(b.numero_bagage),
                 client: texte(b.client) || 'Sans nom', telephone: texte(b.client_telephone), heure: hhmm(b.heure),
                 detail: [texte(b.description), b.destination ? `→ ${texte(b.destination)}` : ''].filter(Boolean).join(' ') || (b.numero_ticket ? `Ticket ${texte(b.numero_ticket)}` : 'Bagage'),
                 montant: nombre(b.montant as number),
+                mobileMoney: b.mode_paiement === 'mobile_money',
             })),
             ...courriers.map((c): OperationDuJour => ({
                 uuid: texte(c.uuid), type: 'courrier', ref: texte(c.numero_courrier),
                 client: texte(c.destinataire) || 'Destinataire', telephone: texte(c.destinataire_telephone), heure: hhmm(c.heure),
                 detail: c.destination ? `→ ${texte(c.destination)}` : 'Courrier',
                 montant: nombre(c.montant_total as number),
+                mobileMoney: c.mode_paiement === 'mobile_money',
             })),
             ...intl.map((c): OperationDuJour => ({
                 uuid: texte(c.uuid), type: 'intl', ref: texte(c.numero_courrier),
                 client: texte(c.destinataire) || 'Destinataire', telephone: texte(c.destinataire_telephone), heure: hhmm(c.heure),
                 detail: c.destination ? `→ ${texte(c.destination)}` : 'Courrier international',
                 montant: nombre(c.montant_total as number),
+                mobileMoney: c.mode_paiement === 'mobile_money',
             })),
         ];
 

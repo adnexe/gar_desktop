@@ -1,5 +1,7 @@
 import { VenteService, type DemandeVente, type RechercheVoyages } from '../services/VenteService';
 import { messageErreurNumerotation } from './NumeroOperationError';
+import { logger } from '../logger';
+import { syncEngine } from '../sync/SyncEngine';
 
 const service = new VenteService();
 
@@ -30,6 +32,10 @@ export const VenteController = {
     },
     confirmerImpression: (uuid: string) => {
         const ok = service.confirmerImpression(uuid);
+        // Payé en ligne : admin doit le recevoir tout de suite, le solde mobile money en dépend.
+        if (ok && service.estMobileMoney(uuid)) {
+            syncEngine.runCycle().catch((erreur) => logger.warn('Envoi du billet mobile money reporté', erreur));
+        }
 
         return ok
             ? { ok: true as const }

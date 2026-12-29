@@ -20,6 +20,8 @@ export interface NouveauTicket {
     commission: number;
     tarification: string;
     numeroTicket?: string | null;
+    modePaiement?: 'especes' | 'mobile_money';
+    telephonePaiement?: string | null;
 }
 
 export interface TicketRow {
@@ -132,8 +134,8 @@ export class TicketRepository {
 
             const info = db
                 .prepare(
-                    `INSERT INTO tickets (uuid, numero_ticket, voyage_id, agent_id, user_id, client_id, trajet_id, type_billet, numero_place, montant, timbre, commission, tarification, statut_paiement, statut_ticket, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_attente', 'impression_en_attente', ?, ?)`,
+                    `INSERT INTO tickets (uuid, numero_ticket, voyage_id, agent_id, user_id, client_id, trajet_id, type_billet, numero_place, montant, timbre, commission, tarification, statut_paiement, statut_ticket, mode_paiement, paiement_telephone, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_attente', 'impression_en_attente', ?, ?, ?, ?)`,
                 )
                 .run(
                     uuid,
@@ -149,6 +151,8 @@ export class TicketRepository {
                     donnees.timbre,
                     donnees.commission,
                     donnees.tarification,
+                    donnees.modePaiement ?? 'especes',
+                    donnees.telephonePaiement ?? null,
                     maintenant,
                     maintenant,
                 );
@@ -230,7 +234,7 @@ export class TicketRepository {
     avecDetails(ticketId: number) {
         return getDb()
             .prepare(
-                `SELECT t.uuid, t.numero_ticket, t.numero_place, t.montant, t.timbre, t.tarification, t.type_billet, t.created_at,
+                `SELECT t.uuid, t.numero_ticket, t.numero_place, t.montant, t.timbre, t.commission, t.tarification, t.type_billet, t.created_at, t.mode_paiement,
                         (t.montant + t.timbre) AS total,
                         tr.nom AS trajet_nom,
                         agv.nom AS ville_depart_nom,
@@ -239,7 +243,7 @@ export class TicketRepository {
                         veh.immatriculation AS vehicule_immatriculation,
                         a.nom AS agence_nom, a.telephone AS agence_telephone,
                         u.name AS vendeur_nom, u.number AS vendeur_number,
-                        (c.prenoms || ' ' || c.nom) AS client_nom
+                        TRIM(COALESCE(c.prenoms, '') || ' ' || COALESCE(c.nom, '')) AS client_nom, c.telephone AS client_telephone
                  FROM tickets t
                  JOIN trajets tr ON tr.id = t.trajet_id
                  JOIN villes vd ON vd.id = tr.ville_depart_id
@@ -450,7 +454,7 @@ export class TicketRepository {
                         (agv.nom || ' - ' || CASE WHEN tr.ville_depart_id = agv.id THEN vva.nom ELSE vvd.nom END) AS trajet,
                         t.numero_place,
                         (c.prenoms || ' ' || c.nom) AS client, c.telephone AS client_telephone,
-                        t.montant, t.timbre, t.commission, (t.montant + t.timbre) AS total
+                        t.montant, t.timbre, t.commission, (t.montant + t.timbre) AS total, t.mode_paiement
                  FROM tickets t
                  JOIN voyages v ON v.id = t.voyage_id
                  JOIN trajets tr ON tr.id = t.trajet_id
@@ -487,6 +491,7 @@ export class TicketRepository {
         commission_total: number;
         montant_total: number;
         montant_net: number;
+        mobile_money: number;
     }[] {
         return getDb()
             .prepare(
@@ -499,6 +504,7 @@ export class TicketRepository {
                         END AS heure_depart,
                         MIN(v.numero_depart) AS numero_depart,
                         COUNT(t.id) AS nombre_tickets,
+                        COALESCE(SUM(CASE WHEN t.mode_paiement = 'mobile_money' THEN t.montant + t.timbre ELSE 0 END), 0) AS mobile_money,
                         COALESCE(SUM(t.montant), 0) AS montant_ventes,
                         COALESCE(SUM(t.timbre), 0) AS timbre_total,
                         COALESCE(SUM(t.commission), 0) AS commission_total,

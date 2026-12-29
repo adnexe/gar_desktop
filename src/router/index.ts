@@ -32,7 +32,7 @@ const router = createRouter({
         { path: '/vehicules', name: 'vehicules', component: () => import('@/Views/Vehicules.vue') },
         { path: '/chauffeurs', name: 'chauffeurs', component: () => import('@/Views/Chauffeurs.vue') },
         { path: '/agents', name: 'agents', component: () => import('@/Views/Agents.vue') },
-        { path: '/versement', name: 'versement', component: () => import('@/Views/Versement.vue') },
+        { path: '/versement', name: 'versement', component: () => import('@/Views/VersementPage.vue') },
         { path: '/historique', name: 'historique', component: () => import('@/Views/Historique.vue') },
         { path: '/parametres', name: 'parametres', component: () => import('@/Views/Parametres.vue') },
         { path: '/profil', name: 'profil', component: () => import('@/Views/Profil.vue') },
@@ -74,8 +74,8 @@ router.beforeEach(async (to) => {
             return { name: 'dashboard' };
         }
     }
-    // Le versement est personnel : il faut être un agent de la gare.
-    if (to.name === 'versement' && !session.agentId) {
+    // Le versement se fait par un agent de la gare ; le super administrateur le consulte.
+    if (to.name === 'versement' && !session.agentId && session.role !== 'super_admin') {
         return { name: 'dashboard' };
     }
     if (to.name === 'convois' && !config.moduleActif('convoi')) {

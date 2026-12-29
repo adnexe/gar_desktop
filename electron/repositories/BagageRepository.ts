@@ -20,9 +20,12 @@ export interface NouveauBagage {
     valeur: number | null;
     montant: number;
     numeroBagage?: string | null;
+    modePaiement?: 'especes' | 'mobile_money';
+    telephonePaiement?: string | null;
 }
 
 export interface BagageDuJour {
+    mode_paiement?: 'especes' | 'mobile_money';
     uuid: string;
     numero_bagage: string;
     heure: string;
@@ -52,7 +55,7 @@ export class BagageRepository {
         return getDb()
             .prepare(
                 `SELECT b.uuid, b.numero_bagage, time(b.created_at) AS heure, COALESCE(t.numero_ticket, b.ticket_numero) AS numero_ticket,
-                        va.nom AS destination, b.description, b.valeur, b.montant,
+                        va.nom AS destination, b.description, b.valeur, b.montant, b.mode_paiement,
                         COALESCE(NULLIF(TRIM(COALESCE(cb.prenoms, '') || ' ' || COALESCE(cb.nom, '')), ''),
                                  NULLIF(TRIM(COALESCE(cl.prenoms, '') || ' ' || COALESCE(cl.nom, '')), '')) AS client,
                         COALESCE(cb.telephone, cl.telephone) AS client_telephone
@@ -122,6 +125,7 @@ export class BagageRepository {
         valeur_totale: number;
         avec_ticket: number;
         sans_ticket: number;
+        mobile_money_total: number;
         agents: string[];
     } {
         const db = getDb();
@@ -129,6 +133,7 @@ export class BagageRepository {
             .prepare(
                 `SELECT COUNT(*) AS nombre_bagages,
                         COALESCE(SUM(montant), 0) AS montant_total,
+                        COALESCE(SUM(CASE WHEN mode_paiement = 'mobile_money' THEN montant ELSE 0 END), 0) AS mobile_money_total,
                         COALESCE(SUM(valeur), 0) AS valeur_totale,
                         COALESCE(SUM(CASE WHEN ticket_id IS NOT NULL OR ticket_numero IS NOT NULL THEN 1 ELSE 0 END), 0) AS avec_ticket,
                         COALESCE(SUM(CASE WHEN ticket_id IS NULL AND ticket_numero IS NULL THEN 1 ELSE 0 END), 0) AS sans_ticket
@@ -137,7 +142,7 @@ export class BagageRepository {
                    AND (? IS NULL OR voyage_id = ?)
                    AND (? IS NULL OR user_id = ?)`,
             )
-            .get(agenceId, date ?? 'now', voyageId ?? null, voyageId ?? null, userId ?? null, userId ?? null) as { nombre_bagages: number; montant_total: number; valeur_totale: number; avec_ticket: number; sans_ticket: number };
+            .get(agenceId, date ?? 'now', voyageId ?? null, voyageId ?? null, userId ?? null, userId ?? null) as { nombre_bagages: number; montant_total: number; valeur_totale: number; avec_ticket: number; sans_ticket: number; mobile_money_total: number };
 
         const destinations = db
             .prepare(
@@ -186,8 +191,8 @@ export class BagageRepository {
 
         const info = db
             .prepare(
-                `INSERT INTO bagages (uuid, numero_bagage, agence_id, ticket_id, ticket_uuid, ticket_numero, ville_arrivee_id, agence_arrivee_id, voyage_id, voyage_uuid, client_id, user_id, agent_id, description, valeur, montant, statut_paiement, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'impression_en_attente', ?, ?)`,
+                `INSERT INTO bagages (uuid, numero_bagage, agence_id, ticket_id, ticket_uuid, ticket_numero, ville_arrivee_id, agence_arrivee_id, voyage_id, voyage_uuid, client_id, user_id, agent_id, description, valeur, montant, statut_paiement, created_at, updated_at, mode_paiement, paiement_telephone)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'impression_en_attente', ?, ?, ?, ?)`,
             )
             .run(
                 uuid,
@@ -208,6 +213,8 @@ export class BagageRepository {
                 donnees.montant,
                 maintenant,
                 maintenant,
+                donnees.modePaiement ?? 'especes',
+                donnees.telephonePaiement ?? null,
             );
 
         return { id: Number(info.lastInsertRowid), uuid, numero_bagage: numeroBagage, created_at: maintenant };

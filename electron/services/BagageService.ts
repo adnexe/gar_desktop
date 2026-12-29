@@ -19,6 +19,8 @@ export interface DemandeBagage {
     valeur: number | null;
     montant: number;
     numeroBagage?: string | null;
+    modePaiement?: 'especes' | 'mobile_money';
+    telephonePaiement?: string | null;
 }
 
 export class BagageService {
@@ -94,6 +96,8 @@ export class BagageService {
             valeur: demande.valeur,
             montant: demande.montant,
             numeroBagage: demande.numeroBagage,
+            modePaiement: demande.modePaiement,
+            telephonePaiement: demande.telephonePaiement,
         });
 
         return { ...bagage, created_at: formatDateHeure(bagage.created_at) };

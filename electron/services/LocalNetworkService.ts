@@ -9,6 +9,7 @@ import { AgenceRepository } from '../repositories/AgenceRepository';
 import { CompagnieRepository, type CompagnieLocale } from '../repositories/CompagnieRepository';
 import { AuthController } from '../controllers/AuthController';
 import { ReferentielController } from '../controllers/ReferentielController';
+import { PaiementBilletController } from '../controllers/PaiementBilletController';
 import { VenteController } from '../controllers/VenteController';
 import { BagageController } from '../controllers/BagageController';
 import { CourrierController } from '../controllers/CourrierController';
@@ -70,6 +71,11 @@ const handlers: Record<string, (...args: never[]) => unknown> = {
     'vente:exporterTicketPourClient': VenteController.exporterTicketPourClient,
     'vente:exporterTicketsPourClient': VenteController.exporterTicketsPourClient,
     'vente:vendre': VenteController.vendre,
+    'paiement:lancer': PaiementBilletController.lancer,
+    'paiement:statut': PaiementBilletController.statut,
+    'paiement:annuler': PaiementBilletController.annuler,
+    'paiement:enAttente': PaiementBilletController.enAttente,
+    'paiement:recu': PaiementBilletController.recu,
     'vente:confirmerImpression': VenteController.confirmerImpression,
     'vente:annulerImpression': VenteController.annulerImpression,
     'vente:ventesDuJour': VenteController.ventesDuJour,
@@ -106,6 +112,11 @@ const handlers: Record<string, (...args: never[]) => unknown> = {
 
 const canauxClientVersServeur = new Set<string>([
     'vente:rechercherVoyages',
+    'paiement:lancer',
+    'paiement:statut',
+    'paiement:annuler',
+    'paiement:enAttente',
+    'paiement:recu',
     'vente:vendre',
     'vente:confirmerImpression',
     'vente:annulerImpression',
@@ -117,6 +128,11 @@ const canauxClientVersServeur = new Set<string>([
 const canauxServeurLocalAutorises = new Set<string>([
     'vente:rechercherVoyages',
     'vente:rechercherClient',
+    'paiement:lancer',
+    'paiement:statut',
+    'paiement:annuler',
+    'paiement:enAttente',
+    'paiement:recu',
     'vente:vendre',
     'vente:confirmerImpression',
     'vente:annulerImpression',
@@ -323,6 +339,12 @@ export class LocalNetworkService {
             return { proxied: true, resultat: data };
         }
 
+        // Le paiement d'un bagage ou d'un courrier suit sa vente, enregistrée sur ce poste.
+        if (canal.startsWith('paiement:')) {
+            const module = args[canal === 'paiement:lancer' ? 2 : 1];
+            if (typeof module === 'string' && module !== 'ticket') return { proxied: false };
+        }
+
         if (!canauxClientVersServeur.has(canal) || !(canal in handlers)) {
             return { proxied: false };
         }
@@ -331,6 +353,10 @@ export class LocalNetworkService {
         const data = await this.appelerServeurLocal(serveurUrl, secret, canal, args);
         if (canal === 'vente:vendre') {
             this.marquerNumeroTicketClientUtilise(args[0], data);
+        }
+        if (canal === 'paiement:lancer') {
+            const lance = data as { ok?: boolean; donnees?: { recu?: { numero?: string } } };
+            this.marquerNumeroTicketClientUtilise(args[0], { ok: lance.ok, ticket: lance.donnees?.recu });
         }
 
         return { proxied: true, resultat: data };
@@ -362,7 +388,7 @@ export class LocalNetworkService {
                 `${serveurUrl}/api/local/rpc`,
                 { canal, args },
                 {
-                    timeout: 20000,
+                    timeout: canal.startsWith('paiement:') ? 45000 : 20000,
                     headers: { [SECRET_HEADER]: secret },
                 },
             );

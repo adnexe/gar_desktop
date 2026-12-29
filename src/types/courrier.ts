@@ -1,3 +1,5 @@
+import type { ModePaiement } from './paiement';
+
 export interface CourrierDuJour {
     uuid: string;
     numero_courrier: string;
@@ -8,5 +10,6 @@ export interface CourrierDuJour {
     expediteur?: string | null;
     expediteur_telephone?: string | null;
     montant_total: number;
+    mode_paiement?: ModePaiement;
     montant_colis: number;
 }

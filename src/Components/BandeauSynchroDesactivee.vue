@@ -34,7 +34,7 @@ onUnmounted(() => {
         <TriangleAlert class="size-4 shrink-0" />
         <span class="font-bold uppercase tracking-wide">Mode test</span>
         <span>
-            La synchronisation est désactivée : les ventes de cette caisse ne remontent PAS vers l'admin<template v-if="depuisLibelle"> (depuis le {{ depuisLibelle }})</template>.
+            La synchronisation est désactivée : les ventes de cette caisse ne sont PAS synchronisées avec l'admin<template v-if="depuisLibelle"> (depuis le {{ depuisLibelle }})</template>.
         </span>
         <span v-if="synchro.enAttente > 0" class="rounded bg-white/20 px-2 py-0.5 text-xs">{{ synchro.enAttente }} opération(s) gardée(s) sur cette caisse</span>
         <RouterLink :to="{ name: 'parametres' }" class="ml-auto underline underline-offset-2">Réactiver dans Paramètres</RouterLink>

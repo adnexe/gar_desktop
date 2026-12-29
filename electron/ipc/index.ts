@@ -48,6 +48,7 @@ import { ConfigController } from '../controllers/ConfigController';
 import { AuthController } from '../controllers/AuthController';
 import { AgentController } from '../controllers/AgentController';
 import { ReferentielController } from '../controllers/ReferentielController';
+import { PaiementBilletController } from '../controllers/PaiementBilletController';
 import { VenteController } from '../controllers/VenteController';
 import { BagageController } from '../controllers/BagageController';
 import { CourrierController } from '../controllers/CourrierController';
@@ -526,7 +527,8 @@ export function enregistrerIpc(): void {
     gerer('config:nettoyerDonneesTest', ConfigController.nettoyerDonneesTest);
     gerer('config:resetComplet', ConfigController.resetComplet);
 
-    gerer('versement:situation', (periode?: { du: string; au: string }) => versementService.situation(utilisateurConnecteId, periode));
+    gerer('versement:situation', () => versementService.situation(utilisateurConnecteId));
+    gerer('versement:consultation', () => versementService.consultation(utilisateurConnecteId));
     gerer('versement:payer', (demande: DemandeVersement) => versementService.payer(utilisateurConnecteId, demande));
     gerer('versement:statut', (uuid: string) => versementService.statut(utilisateurConnecteId, uuid));
     gerer('versement:abandonner', (uuid: string) => versementService.abandonner(utilisateurConnecteId, uuid));
@@ -569,6 +571,11 @@ export function enregistrerIpc(): void {
     gerer('vente:vendre', VenteController.vendre);
     gerer('vente:confirmerImpression', VenteController.confirmerImpression);
     gerer('vente:annulerImpression', VenteController.annulerImpression);
+    gerer('paiement:lancer', PaiementBilletController.lancer);
+    gerer('paiement:statut', PaiementBilletController.statut);
+    gerer('paiement:annuler', PaiementBilletController.annuler);
+    gerer('paiement:enAttente', PaiementBilletController.enAttente);
+    gerer('paiement:recu', PaiementBilletController.recu);
     gerer('vente:ventesDuJour', VenteController.ventesDuJour);
     gerer('vente:finDeCaisse', VenteController.finDeCaisse);
     gerer('vente:voyagesFinDeCaisse', VenteController.voyagesFinDeCaisse);

@@ -90,7 +90,7 @@ async function envoyer() {
         const resultat = await window.api.config.synchroniserMaintenant();
         await synchro.charger();
         if (resultat.enAttente === 0 && resultat.refuses === 0) toast.success('Tout est envoyé à l\'admin.');
-        else if (synchro.enRetard) toast.warning('L\'envoi ne passe toujours pas. Vérifiez la connexion Internet du poste.');
+        else if (synchro.enRetard) toast.warning('Échec de l\'envoi. Vérifiez la connexion Internet du poste.');
         else toast.info('L\'envoi a repris.');
     } catch {
         toast.error('Envoi impossible pour le moment.');
@@ -115,7 +115,7 @@ async function envoyer() {
 
             <div class="flex flex-col gap-4 px-7 py-5 text-center">
                 <DialogDescription class="text-lg font-semibold leading-snug text-foreground">
-                    Connectez-le à Internet pour que vos données remontent.
+                    Connectez-le à Internet pour synchroniser vos données.
                 </DialogDescription>
                 <p class="m-0 text-sm text-muted-foreground">
                     Wi-Fi, câble ou partage de connexion du téléphone, puis appuyez sur « Envoyer maintenant ».
@@ -123,9 +123,9 @@ async function envoyer() {
                 <p class="m-0 rounded-[14px] bg-muted px-4 py-3 text-sm">
                     <span class="font-semibold">{{ infos.enAttente }} {{ infos.enAttente > 1 ? 'données' : 'donnée' }}</span>
                     {{ infos.enAttente > 1 ? 'attendent' : 'attend' }} sur ce poste · dernier envoi {{ ilYA(infos.dernierEnvoiAt) }}.
-                    Rien n'est perdu.
+                    Les données sont conservées.
                 </p>
-                <p class="m-0 text-xs text-muted-foreground">Internet fonctionne déjà ? Prévenez votre responsable.</p>
+                <p class="m-0 text-xs text-muted-foreground">Si Internet fonctionne, contactez votre responsable.</p>
             </div>
 
             <div class="grid grid-cols-2 gap-2.5 border-t px-7 py-4">

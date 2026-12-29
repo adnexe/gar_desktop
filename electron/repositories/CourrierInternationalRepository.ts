@@ -35,9 +35,12 @@ export interface NouveauCourrierInternational {
     observation?: string | null;
     colis: LigneColisInternational[];
     numeroCourrier?: string | null;
+    modePaiement?: 'especes' | 'mobile_money';
+    telephonePaiement?: string | null;
 }
 
 export interface CourrierInternationalDuJour {
+    mode_paiement?: 'especes' | 'mobile_money';
     uuid: string;
     numero_courrier: string;
     heure: string;
@@ -77,7 +80,7 @@ export class CourrierInternationalRepository {
                         cl.telephone AS destinataire_telephone,
                         TRIM(COALESCE(ex.prenoms, '') || ' ' || COALESCE(ex.nom, '')) AS expediteur,
                         ex.telephone AS expediteur_telephone,
-                        c.montant_total, c.valeur_colis
+                        c.montant_total, c.valeur_colis, c.mode_paiement
                  FROM courriers_internationaux c
                  JOIN clients cl ON cl.id = c.destinataire_id
                  JOIN clients ex ON ex.id = c.expediteur_id
@@ -95,6 +98,7 @@ export class CourrierInternationalRepository {
             .prepare(
                 `SELECT COUNT(*) AS nombre_courriers,
                         COALESCE(SUM(montant_total), 0) AS montant_total,
+                        COALESCE(SUM(CASE WHEN mode_paiement = 'mobile_money' THEN montant_total ELSE 0 END), 0) AS mobile_money_total,
                         COALESCE(SUM(valeur_colis), 0) AS valeur_colis,
                         COALESCE((SELECT SUM(co.quantite) FROM colis_internationaux co
                                   WHERE co.courrier_international_id IN (
@@ -111,6 +115,7 @@ export class CourrierInternationalRepository {
                 nombre_colis: number;
                 montant_total: number;
                 valeur_colis: number;
+                mobile_money_total: number;
             };
 
         const destinations = db
@@ -205,8 +210,8 @@ export class CourrierInternationalRepository {
         return db.transaction(() => {
             const info = db
                 .prepare(
-                    `INSERT INTO courriers_internationaux (uuid, numero_courrier, agence_depart_id, pays_destination_id, ville_destination_id, expediteur_id, destinataire_id, user_id, agent_id, pays_destination, ville_destination, adresse_destination, transporteur, tracking_externe, mode_facturation, pourcentage_frais, frais_expedition, valeur_colis, montant_total, statut, observation, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'impression_en_attente', ?, ?, ?)`,
+                    `INSERT INTO courriers_internationaux (uuid, numero_courrier, agence_depart_id, pays_destination_id, ville_destination_id, expediteur_id, destinataire_id, user_id, agent_id, pays_destination, ville_destination, adresse_destination, transporteur, tracking_externe, mode_facturation, pourcentage_frais, frais_expedition, valeur_colis, montant_total, statut, observation, created_at, updated_at, mode_paiement, paiement_telephone)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'impression_en_attente', ?, ?, ?, ?, ?)`,
                 )
                 .run(
                     uuid,
@@ -231,6 +236,8 @@ export class CourrierInternationalRepository {
                     donnees.observation ?? null,
                     maintenant,
                     maintenant,
+                    donnees.modePaiement ?? 'especes',
+                    donnees.telephonePaiement ?? null,
                 );
 
             const courrierId = Number(info.lastInsertRowid);

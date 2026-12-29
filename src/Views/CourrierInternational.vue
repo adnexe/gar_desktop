@@ -29,6 +29,8 @@ import { hauteurZoneImpressionMm } from '@/lib/impression';
 import { construireLienSuiviDepuisPoste } from '@/lib/suiviPublic';
 import { useConfigStore } from '@/Stores/config';
 import { useSessionStore } from '@/Stores/session';
+import PaiementMobile from '@/Components/vente/PaiementMobile.vue';
+import { libelleModePaiement } from '@/types/paiement';
 import type { CourrierInternationalDuJour } from '@/types/courrier-international';
 import { creerProtectionChargement, insererEnTeteSansDoublon } from '@/lib/listeTransactions';
 import { nombreFr, sommeMontants } from '@/lib/montant';
@@ -41,6 +43,7 @@ type RapportFinDeCaisse = {
     nombre_colis: number;
     montant_total: number;
     valeur_colis: number;
+    mobile_money_total?: number;
     agents: string[];
 };
 interface DetailsCourrierInternational {
@@ -91,6 +94,23 @@ const courriersAffiches = computed(() => {
 const totalDuJour = computed(() => sommeMontants(courriers.value, (c) => c.montant_total));
 const valeurDuJour = computed(() => sommeMontants(courriers.value, (c) => c.valeur_colis));
 
+// Payé en ligne : déjà chez la gare, pas dans la caisse.
+const mobileMoneyDuJour = computed(() => sommeMontants(courriers.value, (x) => (x.mode_paiement === 'mobile_money' ? x.montant_total : 0)));
+
+const paiements = ref<InstanceType<typeof PaiementMobile> | null>(null);
+const aImprimer = ref<string | null>(null);
+
+// La fenêtre de saisie fermée, la liste d'attente reprend ce qui s'y est lancé.
+watch(dialogOuvert, (ouvert) => {
+    if (!ouvert) paiements.value?.recharger();
+});
+
+/** Paiement vérifié : la fenêtre de saisie, qui sait imprimer, sort le reçu. */
+function imprimerPaye(uuid: string) {
+    aImprimer.value = uuid;
+    dialogOuvert.value = true;
+}
+
 async function charger() {
     const revision = protectionChargementCourriers.commencer();
     if (!session.agenceId) {
@@ -138,7 +158,10 @@ const lignesRapportFinDeCaisse = computed(() => rapportFinDeCaisse.value?.destin
 const detailsRapportFinDeCaisse = computed(() => {
     const r = rapportFinDeCaisse.value;
     if (!r) return [];
+    const enLigne = r.mobile_money_total ?? 0;
     return [
+        { libelle: 'Dont espèces', valeur: formatMontant(r.montant_total - enLigne) },
+        { libelle: 'Dont mobile money', valeur: formatMontant(enLigne) },
         { libelle: 'Nombre de colis', valeur: String(r.nombre_colis) },
         { libelle: 'Valeur déclarée', valeur: formatMontant(r.valeur_colis) },
     ];
@@ -258,11 +281,23 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                 <Button class="px-[18px] font-semibold" @click="ouvrir"><Icone nom="add" :taille="20" />Nouvel envoi</Button>
             </PageEntete>
 
-            <section class="grid gap-3.5" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
-                <CarteKpi libelle="Envois" :note="dateFiltre === aujourdhui() ? &quot;aujourd'hui&quot; : dateFiltre" :valeur="String(courriers.length).padStart(2, '0')" />
-                <CarteKpi libelle="Frais encaissés" note="frais d'expédition" :valeur="nombreFr(totalDuJour)" unite="FCFA" />
-                <CarteKpi libelle="Valeur déclarée" note="base remboursement / perte" :valeur="nombreFr(valeurDuJour)" unite="FCFA" />
+            <section class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+                <CarteKpi compacte libelle="Envois" :note="dateFiltre === aujourdhui() ? &quot;aujourd'hui&quot; : dateFiltre" :valeur="String(courriers.length).padStart(2, '0')" />
+                <CarteKpi compacte libelle="Frais encaissés" note="frais d'expédition" :valeur="nombreFr(totalDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Valeur déclarée" note="base remboursement / perte" :valeur="nombreFr(valeurDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Espèces" note="payé à la caisse" :valeur="nombreFr(totalDuJour - mobileMoneyDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Mobile money" note="payé en ligne" :valeur="nombreFr(mobileMoneyDuJour)" unite="FCFA" />
             </section>
+
+            <PaiementMobile
+                v-if="session.userId && !dialogOuvert"
+                ref="paiements"
+                liste
+                module="courrier_international"
+                :user-id="session.userId"
+                :impression-en-cours="false"
+                @imprimer="imprimerPaye"
+            />
 
             <div class="overflow-hidden rounded-[20px] border carte-douce bg-card" style="border-color: oklch(0.9 0 0)">
                 <div class="border-b px-5 py-4" style="border-color: oklch(0.93 0 0)">
@@ -272,15 +307,15 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                     </label>
                 </div>
                 <div class="overflow-x-auto">
-                    <div class="min-w-[780px]">
-                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 110px 1.4fr 1fr 1fr 130px 120px">
-                            <span>N° courrier</span><span>Destinataire</span><span>Destination</span><span>Valeur</span><span class="text-right">Frais</span><span>Statut</span>
+                    <div class="min-w-[880px]">
+                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 100px 1.4fr 1fr 1fr 110px 110px 90px">
+                            <span>N° courrier</span><span>Destinataire</span><span>Destination</span><span>Valeur</span><span class="text-right">Frais</span><span>Paiement</span><span>Statut</span>
                         </div>
                         <div
                             v-for="c in courriersAffiches"
                             :key="c.uuid"
                             class="grid cursor-pointer items-center gap-4 border-t px-5 py-3.5 text-sm hover:bg-muted/50"
-                            style="grid-template-columns: 110px 1.4fr 1fr 1fr 130px 120px; border-color: oklch(0.93 0 0)"
+                            style="grid-template-columns: 100px 1.4fr 1fr 1fr 110px 110px 90px; border-color: oklch(0.93 0 0)"
                             title="Voir les détails"
                             @click="ouvrirDetails(c)"
                         >
@@ -292,6 +327,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                             <span class="truncate">{{ c.destination }}</span>
                             <span class="truncate font-mono text-[13px]">{{ nombreFr(c.valeur_colis) }} F</span>
                             <span class="text-right font-mono text-[13px]">{{ nombreFr(c.montant_total) }} F</span>
+                            <span class="truncate text-[13px]">{{ libelleModePaiement(c.mode_paiement) }}</span>
                             <span><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px]"><span class="size-1.5 rounded-full" style="background: var(--etat-ok)" />Payé</span></span>
                         </div>
                         <div v-if="courriersAffiches.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">{{ recherche ? 'Aucun résultat pour cette recherche.' : 'Aucun courrier international pour cette date.' }}</div>
@@ -305,7 +341,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                 <DialogHeader class="shrink-0 border-b bg-background px-6 py-4">
                     <DialogTitle class="flex items-center gap-2"><Globe2 class="size-5" /> Nouvel envoi international</DialogTitle>
                 </DialogHeader>
-                <CourrierInternationalForm ref="form" @enregistre="onEnregistre" @fermer="dialogOuvert = false" />
+                <CourrierInternationalForm ref="form" :a-imprimer="aImprimer" @imprime="aImprimer = null" @enregistre="onEnregistre" @fermer="dialogOuvert = false" />
             </DialogContent>
         </Dialog>
 
@@ -328,6 +364,10 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                         <p class="text-3xl font-bold">{{ formatMontant(totalAnime) }}</p>
                         <p class="text-sm text-muted-foreground">
                             {{ rapportFinDeCaisse.nombre_courriers }} courrier(s) · {{ rapportFinDeCaisse.nombre_colis }} colis
+                        </p>
+                        <p class="text-sm text-muted-foreground">
+                            Dont espèces : <span class="font-medium text-foreground">{{ formatMontant(rapportFinDeCaisse.montant_total - (rapportFinDeCaisse.mobile_money_total ?? 0)) }}</span>
+                            · Dont mobile money : <span class="font-medium text-foreground">{{ formatMontant(rapportFinDeCaisse.mobile_money_total ?? 0) }}</span>
                         </p>
                     </div>
                     <div class="hidden print:block">

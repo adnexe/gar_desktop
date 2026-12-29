@@ -22,6 +22,11 @@ import {
     SelectValue,
 } from '@/Components/ui/select';
 import BagageRecu from '@/Components/bagage/BagageRecu.vue';
+import ChoixModePaiement from '@/Components/paiement/ChoixModePaiement.vue';
+import NumeroPaiement from '@/Components/paiement/NumeroPaiement.vue';
+import PaiementMobile from '@/Components/vente/PaiementMobile.vue';
+import { useModePaiement } from '@/composables/useModePaiement';
+import { dateHeureRecu } from '@/lib/dateRecu';
 import { useConfigStore, type CompagnieLocale } from '@/Stores/config';
 import { attendreRenduImpression, hauteurZoneImpressionMm } from '@/lib/impression';
 import { construireLienSuiviDepuisPoste } from '@/lib/suiviPublic';
@@ -49,9 +54,12 @@ interface TicketTrouve {
     heure_depart: string;
 }
 
+/** `aImprimer` : un bagage que le client vient de payer en ligne, à sortir à l'ouverture. */
+const props = defineProps<{ aImprimer?: string | null }>();
 const emit = defineEmits<{
     enregistre: [bagage: BagageDuJour];
     fermer: [];
+    imprime: [];
 }>();
 
 const config = useConfigStore();
@@ -115,6 +123,8 @@ const recu = ref<{
 } | null>(null);
 const modeImpression = ref<'tout' | 'recu' | 'talon'>('tout');
 const confirmationOuverte = ref(false);
+const { mode: modePaiement, telephone: telephonePaiement, numero: numeroPaiement, enLigne, complet: paiementComplet, reinitialiser: reinitialiserPaiement } = useModePaiement();
+const suiviPaiements = ref<InstanceType<typeof PaiementMobile> | null>(null);
 let intervalleVoyages: ReturnType<typeof setInterval> | null = null;
 
 const destinationNom = computed(() => villes.value.find((v) => v.id === villeArriveeId.value)?.nom ?? null);
@@ -208,6 +218,12 @@ function resetSaisie() {
     description.value = '';
     erreur.value = '';
     confirmationOuverte.value = false;
+    reinitialiserPaiement();
+}
+
+function demanderConfirmation() {
+    telephonePaiement.value = client.telephone.trim() || ticket.value?.client_telephone || '';
+    confirmationOuverte.value = true;
 }
 
 function resetTout() {
@@ -257,6 +273,118 @@ async function imprimerTalon() {
     }
 }
 
+type Recu = NonNullable<typeof recu.value>;
+
+/** Imprime le reçu et le talon, puis valide la vente. Une vente payée en ligne n'est jamais annulée. */
+async function imprimerEtValider(nouveau: Recu, annulerSiEchec: boolean): Promise<boolean> {
+    recu.value = nouveau;
+
+    let impression: ResultatImpression;
+    try {
+        impression = await imprimer('recu');
+    } catch (e) {
+        impression = {
+            ok: false,
+            erreur: messageErreurInconnue(e, "L'impression n'a pas pu être lancée."),
+        };
+    }
+
+    if (!impression.ok) {
+        const motif = impression.erreur ?? 'Impression non confirmée par le système.';
+        recu.value = null;
+
+        if (!annulerSiEchec) {
+            erreur.value = `Bagage ${nouveau.numero_bagage} payé mais non imprimé : ${motif}. Réessayez avec « Confirmer » sur la page Bagages.`;
+            return false;
+        }
+
+        try {
+            await window.api.bagage.annulerImpression(nouveau.uuid, motif);
+            erreur.value = `Bagage ${nouveau.numero_bagage} annulé : ${motif}. La vente n'est pas comptabilisée.`;
+        } catch (e) {
+            erreur.value = `Impression non confirmée pour le bagage ${nouveau.numero_bagage}, mais l'annulation automatique a échoué : ${messageErreurInconnue(e, motif)}. Vérifiez avant de continuer.`;
+        }
+
+        return false;
+    }
+
+    // Le reçu client est sorti : le talon à coller sur le bagage part en
+    // second job (l'imprimante coupe entre les deux). Son échec n'annule
+    // pas l'enregistrement, on avertit simplement.
+    try {
+        await window.api.diagnostic?.log?.('info', 'Impression talon bagage automatique', {
+            numero_bagage: nouveau.numero_bagage,
+        });
+        const talon = await imprimer('talon');
+        if (!talon.ok) {
+            erreur.value = `Le reçu est imprimé, mais le talon n'est pas sorti : ${talon.erreur ?? 'erreur inconnue'}. Utilisez « Réimprimer talon ».`;
+        }
+    } catch (e) {
+        erreur.value = `Le reçu est imprimé, mais le talon n'est pas sorti : ${messageErreurInconnue(e, 'erreur inconnue')}. Utilisez « Réimprimer talon ».`;
+    }
+
+    const confirmation = await window.api.bagage.confirmerImpression(nouveau.uuid);
+    if (!confirmation.ok) {
+        erreur.value = confirmation.erreur
+            ?? `Le reçu bagage ${nouveau.numero_bagage} a peut-être été imprimé, mais la validation locale a échoué. Vérifiez avant de continuer.`;
+        return false;
+    }
+
+    return true;
+}
+
+function signaler(vendu: Recu, mode: 'especes' | 'mobile_money') {
+    emit('enregistre', {
+        uuid: vendu.uuid,
+        numero_bagage: vendu.numero_bagage,
+        heure: vendu.created_at.split(' ')[1],
+        numero_ticket: vendu.numero_ticket,
+        destination: vendu.destination,
+        description: vendu.description,
+        valeur: vendu.valeur,
+        montant: vendu.montant,
+        client: vendu.client,
+        client_telephone: vendu.client_telephone,
+        mode_paiement: mode,
+    });
+}
+
+/** Le client a payé : on sort son reçu à partir de ce qui est enregistré sur le poste. */
+async function imprimerPaye(uuid: string) {
+    if (enCours.value) return;
+    enCours.value = true;
+    erreur.value = '';
+
+    try {
+        const details = (await window.api.bagage.details(uuid)) as Omit<Recu, 'reference' | 'suivi_url' | 'compagnie'> | null;
+        if (!details) throw new Error('Bagage introuvable sur ce poste.');
+        const paye: Recu = {
+            ...details,
+            reference: details.numero_ticket ? `Ticket ${details.numero_ticket}` : 'Sans ticket',
+            created_at: dateHeureRecu(details.created_at),
+            suivi_url: await construireLienSuiviDepuisPoste('bagage', details.numero_bagage, details.uuid),
+            compagnie: config.compagnie,
+        };
+        if (await imprimerEtValider(paye, false)) signaler(paye, 'mobile_money');
+    } catch (e) {
+        erreur.value = messageErreurInconnue(e, "Le reçu n'a pas pu être imprimé. Réessayez.");
+    } finally {
+        await suiviPaiements.value?.recharger();
+        enCours.value = false;
+    }
+}
+
+onMounted(async () => {
+    const uuid = props.aImprimer;
+    if (!uuid) return;
+    emit('imprime');
+    // La fenêtre finit de s'ouvrir avant que l'imprimante ne la photographie.
+    await new Promise((fin) => setTimeout(fin, 400));
+    await imprimerPaye(uuid);
+    // Venu de la liste d'attente : on y retourne. Une erreur, elle, reste affichée ici.
+    if (!erreur.value) emit('fermer');
+});
+
 async function enregistrer() {
     if (!config.agence || !session.userId || montant.value === null) return;
 
@@ -265,30 +393,46 @@ async function enregistrer() {
     const agenceActuelle = config.agence;
     const userId = session.userId;
     const montantActuel = montant.value;
+    const demande = {
+        agenceId: agenceActuelle.id,
+        code: code.value.trim() || null,
+        ticketUuid: ticket.value?.uuid ?? null,
+        ticketNumero: ticket.value?.numero_ticket ?? null,
+        villeArriveeId: villeArriveeId.value,
+        voyageId: voyageId.value,
+        voyageUuid: ticket.value?.voyage_uuid ?? voyageSelectionne.value?.uuid ?? null,
+        client: {
+            nom: client.nom.trim() || null,
+            prenoms: client.prenoms.trim() || null,
+            telephone: client.telephone.trim() || null,
+        },
+        userId,
+        agentId: session.agentId,
+        description: description.value || null,
+        valeur: valeur.value,
+        montant: montantActuel,
+    };
 
     try {
-        const reponse = (await window.api.bagage.enregistrer({
-            agenceId: agenceActuelle.id,
-            code: code.value.trim() || null,
-            ticketUuid: ticket.value?.uuid ?? null,
-            ticketNumero: ticket.value?.numero_ticket ?? null,
-            villeArriveeId: villeArriveeId.value,
-            voyageId: voyageId.value,
-            voyageUuid: ticket.value?.voyage_uuid ?? voyageSelectionne.value?.uuid ?? null,
-            client: {
-                nom: client.nom.trim() || null,
-                prenoms: client.prenoms.trim() || null,
-                telephone: client.telephone.trim() || null,
-            },
-            userId,
-            agentId: session.agentId,
-            description: description.value || null,
-            valeur: valeur.value,
-            montant: montantActuel,
-        })) as { ok: boolean; bagage?: { uuid: string; numero_bagage: string; created_at: string }; erreur?: string };
+        if (enLigne.value) {
+            // La fiche client garde ce numéro si elle n'en avait pas.
+            demande.client.telephone ??= numeroPaiement.value;
+            const lance = await window.api.paiement.lancer(demande, numeroPaiement.value, 'bagage');
+            confirmationOuverte.value = false;
+            if (!lance.ok) {
+                erreur.value = lance.erreur ?? "Le paiement n'a pas pu être lancé.";
+                return;
+            }
+            const { recu: enAttente } = lance.donnees as { recu: { uuid: string } };
+            resetSaisie();
+            await suiviPaiements.value?.suivre(enAttente.uuid);
+            return;
+        }
+
+        const reponse = (await window.api.bagage.enregistrer(demande)) as { ok: boolean; bagage?: { uuid: string; numero_bagage: string; created_at: string }; erreur?: string };
 
         if (!reponse.ok || !reponse.bagage) {
-            erreur.value = reponse.erreur ?? "L'enregistrement n'a pas abouti. Réessaie, rien n'a été perdu.";
+            erreur.value = reponse.erreur ?? "L'enregistrement n'a pas abouti. Réessayez : aucune donnée n'a été perdue.";
             confirmationOuverte.value = false;
             return;
         }
@@ -298,7 +442,7 @@ async function enregistrer() {
         const reference = ticket.value ? `Ticket ${ticket.value.numero_ticket}` : 'Sans ticket';
         const destination = villes.value.find((v) => v.id === villeArriveeId.value)?.nom ?? null;
         const suiviUrl = await construireLienSuiviDepuisPoste('bagage', reponse.bagage.numero_bagage, reponse.bagage.uuid);
-        const dernierRecu = {
+        const dernierRecu: Recu = {
             uuid: reponse.bagage.uuid,
             numero_bagage: reponse.bagage.numero_bagage,
             numero_ticket: ticket.value?.numero_ticket ?? null,
@@ -318,70 +462,13 @@ async function enregistrer() {
             suivi_url: suiviUrl,
             compagnie: config.compagnie,
         };
-        recu.value = dernierRecu;
 
-        let impression: ResultatImpression;
-        try {
-            impression = await imprimer('recu');
-        } catch (e) {
-            impression = {
-                ok: false,
-                erreur: messageErreurInconnue(e, "L'impression n'a pas pu être lancée."),
-            };
-        }
+        if (!await imprimerEtValider(dernierRecu, true)) return;
 
-        if (!impression.ok) {
-            const motif = impression.erreur ?? 'Impression non confirmée par le système.';
-            recu.value = null;
-
-            try {
-                await window.api.bagage.annulerImpression(reponse.bagage.uuid, motif);
-                erreur.value = `Bagage ${reponse.bagage.numero_bagage} annulé : ${motif}. La vente n'est pas comptabilisée.`;
-            } catch (e) {
-                erreur.value = `Impression non confirmée pour le bagage ${reponse.bagage.numero_bagage}, mais l'annulation automatique a échoué : ${messageErreurInconnue(e, motif)}. Vérifiez avant de continuer.`;
-            }
-
-            return;
-        }
-
-        // Le reçu client est sorti : le talon à coller sur le bagage part en
-        // second job (l'imprimante coupe entre les deux). Son échec n'annule
-        // pas l'enregistrement, on avertit simplement.
-        try {
-            await window.api.diagnostic?.log?.('info', 'Impression talon bagage automatique', {
-                numero_bagage: reponse.bagage.numero_bagage,
-            });
-            const talon = await imprimer('talon');
-            if (!talon.ok) {
-                erreur.value = `Le reçu est imprimé, mais le talon n'est pas sorti : ${talon.erreur ?? 'erreur inconnue'}. Utilisez « Réimprimer talon ».`;
-            }
-        } catch (e) {
-            erreur.value = `Le reçu est imprimé, mais le talon n'est pas sorti : ${messageErreurInconnue(e, 'erreur inconnue')}. Utilisez « Réimprimer talon ».`;
-        }
-
-        const confirmation = await window.api.bagage.confirmerImpression(reponse.bagage.uuid);
-        if (!confirmation.ok) {
-            erreur.value = confirmation.erreur
-                ?? `Le reçu bagage ${reponse.bagage.numero_bagage} a peut-être été imprimé, mais la validation locale a échoué. Vérifiez avant de continuer.`;
-            return;
-        }
-
-        emit('enregistre', {
-            uuid: reponse.bagage.uuid,
-            numero_bagage: reponse.bagage.numero_bagage,
-            heure: reponse.bagage.created_at.split(' ')[1],
-            numero_ticket: dernierRecu.numero_ticket,
-            destination,
-            description: dernierRecu.description,
-            valeur: dernierRecu.valeur,
-            montant: dernierRecu.montant,
-            client: dernierRecu.client,
-            client_telephone: dernierRecu.client_telephone,
-        });
-
+        signaler(dernierRecu, 'especes');
         resetSaisie();
     } catch (e) {
-        erreur.value = messageErreurInconnue(e, "L'enregistrement n'a pas abouti. Réessaie, rien n'a été perdu.");
+        erreur.value = messageErreurInconnue(e, "L'enregistrement n'a pas abouti. Réessayez : aucune donnée n'a été perdue.");
         confirmationOuverte.value = false;
     } finally {
         enCours.value = false;
@@ -390,7 +477,8 @@ async function enregistrer() {
 </script>
 
 <template>
-    <div class="flex flex-col gap-5 p-6">
+    <div class="relative flex min-h-0 flex-1 flex-col">
+        <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-6">
         <div class="rounded-[14px] border carte-douce p-5">
             <p class="mb-2 text-base font-semibold">Rechercher un ticket <span class="font-normal text-muted-foreground">(facultatif)</span></p>
             <div class="flex gap-2">
@@ -477,7 +565,7 @@ async function enregistrer() {
             </div>
         </div>
 
-        <p v-if="erreur" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ erreur }}</p>
+        <ChoixModePaiement v-model="modePaiement" />
 
         <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border carte-douce border-primary/30 bg-primary/5 p-4">
             <div>
@@ -492,11 +580,15 @@ async function enregistrer() {
                 Réimprimer talon
             </Button>
         </div>
+        </div>
 
-        <div class="flex justify-end gap-2 border-t pt-4">
+        <p v-if="erreur" class="mx-6 mb-3 shrink-0 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ erreur }}</p>
+
+        <!-- Barre d'actions fixe : hors de la zone qui défile. -->
+        <div class="flex shrink-0 justify-end gap-2 border-t bg-background px-6 py-3">
             <Button variant="outline" @click="emit('fermer')">Fermer</Button>
-            <Button :disabled="montant === null || enCours" @click="confirmationOuverte = true">
-                {{ enCours ? 'Enregistrement…' : 'Enregistrer et imprimer' }}
+            <Button :disabled="montant === null || enCours" @click="demanderConfirmation">
+                {{ enCours ? 'Enregistrement…' : enLigne ? 'Enregistrer et faire payer' : 'Enregistrer et imprimer' }}
             </Button>
         </div>
     </div>
@@ -506,7 +598,7 @@ async function enregistrer() {
         <DialogContent class="sm:max-w-md">
             <DialogHeader>
                 <DialogTitle>Confirmer l'enregistrement du bagage ?</DialogTitle>
-                <DialogDescription>Vérifiez les informations avant d'imprimer le reçu.</DialogDescription>
+                <DialogDescription>Vérifiez les informations avant {{ enLigne ? 'de lancer le paiement' : "d'imprimer le reçu" }}.</DialogDescription>
             </DialogHeader>
 
             <div class="space-y-1.5 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm">
@@ -536,19 +628,30 @@ async function enregistrer() {
                 </div>
             </div>
 
+            <NumeroPaiement v-if="enLigne" v-model="telephonePaiement" />
+
             <DialogFooter class="gap-2">
                 <Button variant="outline" @click="confirmationOuverte = false">
                     <X />
                     Fermer
                 </Button>
-                <Button :disabled="enCours" @click="enregistrer">
+                <Button :disabled="enCours || !paiementComplet" @click="enregistrer">
                     <Spinner v-if="enCours" />
                     <Check v-else />
-                    {{ enCours ? 'Enregistrement…' : 'Confirmer' }}
+                    {{ enCours ? 'Enregistrement…' : enLigne ? 'Lancer le paiement' : 'Confirmer' }}
                 </Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>
+
+    <PaiementMobile
+        v-if="session.userId"
+        ref="suiviPaiements"
+        module="bagage"
+        :user-id="session.userId"
+        :impression-en-cours="enCours"
+        @imprimer="imprimerPaye"
+    />
 
     <div class="zone-impression hidden print:block">
         <BagageRecu v-if="recu" :recu="recu" :mode="modeImpression" />

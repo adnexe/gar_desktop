@@ -1,3 +1,4 @@
+import type { ModulePaiement } from './paiement';
 export {};
 
 // Miroir de electron/preload.ts (déclaré indépendamment pour ne pas coupler
@@ -233,6 +234,13 @@ declare global {
                 finDeCaisse: (agenceId: number, date?: string, userId?: number | null, voyageId?: number | null) => Promise<unknown>;
                 voyagesFinDeCaisse: (agenceId: number, date?: string) => Promise<unknown[]>;
             };
+            paiement: {
+                lancer: (demande: unknown, telephone: string, module?: ModulePaiement) => Promise<{ ok: boolean; donnees?: unknown; erreur?: string }>;
+                statut: (uuid: string, module?: ModulePaiement) => Promise<{ ok: boolean; donnees?: unknown; erreur?: string }>;
+                annuler: (uuid: string, module?: ModulePaiement) => Promise<{ ok: boolean; erreur?: string }>;
+                enAttente: (userId: number, module?: ModulePaiement) => Promise<{ ok: boolean; donnees?: unknown; erreur?: string }>;
+                recu: (uuid: string) => Promise<{ ok: boolean; donnees?: unknown; erreur?: string }>;
+            };
             impression: {
                 imprimerTicket: (hauteurMm?: number) => Promise<{ ok: boolean; erreur?: string }>;
                 imprimerRecu: (hauteurMm?: number) => Promise<{ ok: boolean; erreur?: string }>;
@@ -297,8 +305,9 @@ declare global {
                 creer: (donnees: unknown) => Promise<{ ok: boolean; data?: unknown; erreur?: string }>;
             };
             versement: {
-                situation: (periode?: { du: string; au: string }) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
-                payer: (demande: { dateVente: string; montant: number; moyen: string }) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
+                consultation: () => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
+                situation: () => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
+                payer: (demande: { dateVente: string; montant: number; moyen: string; voyageUuid?: string | null; montants?: Record<string, number> }) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
                 statut: (uuid: string) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
                 abandonner: (uuid: string) => Promise<{ ok: true; donnees: unknown } | { ok: false; message: string }>;
                 ouvrir: (adresse: string) => Promise<{ ok: boolean }>;

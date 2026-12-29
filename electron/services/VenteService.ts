@@ -26,6 +26,8 @@ export interface DemandeVente {
     commission: number;
     client: InfosClient;
     numeroTicket?: string | null;
+    modePaiement?: 'especes' | 'mobile_money';
+    telephonePaiement?: string | null;
 }
 
 export class VenteService {
@@ -113,9 +115,24 @@ export class VenteService {
             commission: demande.commission,
             tarification: demande.tarification,
             numeroTicket: demande.numeroTicket,
+            modePaiement: demande.modePaiement,
+            telephonePaiement: demande.telephonePaiement,
         });
 
-        const d = this.tickets.avecDetails(ticket.id) as {
+        return this.recu(ticket.id);
+    }
+
+    /** Le reçu d'un billet réservé, pour l'imprimer une fois payé. */
+    recuDe(uuid: string) {
+        const ligne = getDb().prepare('SELECT id FROM tickets WHERE uuid = ?').get(uuid) as { id: number } | undefined;
+        if (!ligne) throw new Error('Billet introuvable.');
+
+        return this.recu(ligne.id);
+    }
+
+    private recu(ticketId: number) {
+
+        const d = this.tickets.avecDetails(ticketId) as {
             uuid: string;
             numero_ticket: string;
             numero_place: number;
@@ -136,6 +153,9 @@ export class VenteService {
             vendeur_nom: string | null;
             vendeur_number: string;
             client_nom: string | null;
+            client_telephone: string | null;
+            commission: number;
+            mode_paiement: 'especes' | 'mobile_money';
         };
 
         return {
@@ -155,7 +175,10 @@ export class VenteService {
             date_depart: formatDate(d.voyage_date),
             heure_depart: d.voyage_heure,
             vehicule: d.vehicule_immatriculation,
-            client: client ? [client.prenoms, client.nom].filter(Boolean).join(' ') || client.telephone : null,
+            client: d.client_nom?.trim() || d.client_telephone || null,
+            client_telephone: d.client_telephone,
+            commission: d.commission,
+            mode_paiement: d.mode_paiement,
             vendeur: d.vendeur_nom ?? d.vendeur_number,
             compagnie: this.compagnie.actuelle(),
         };
@@ -223,6 +246,10 @@ export class VenteService {
         return this.tickets.confirmerImpression(uuid);
     }
 
+    estMobileMoney(uuid: string): boolean {
+        return getDb().prepare(`SELECT 1 FROM tickets WHERE uuid = ? AND mode_paiement = 'mobile_money'`).get(uuid) !== undefined;
+    }
+
     annulerImpression(uuid: string, motif: string): boolean {
         return this.tickets.annulerImpression(uuid, motif);
     }
@@ -242,6 +269,8 @@ export class VenteService {
             montant_ventes_total: lignes.reduce((s, l) => s + l.montant_ventes, 0),
             timbre_total: lignes.reduce((s, l) => s + l.timbre_total, 0),
             commission_total: lignes.reduce((s, l) => s + l.commission_total, 0),
+            // Payé par les clients sur leur téléphone : pas dans le tiroir-caisse.
+            mobile_money_total: lignes.reduce((s, l) => s + l.mobile_money, 0),
             montant_net_total: lignes.reduce((s, l) => s + l.montant_net, 0),
             agents: this.tickets.agentsVentes(agenceId, date, userId, voyageId),
         };

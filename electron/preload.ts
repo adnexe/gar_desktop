@@ -65,6 +65,13 @@ const api = {
         finDeCaisse: (agenceId: number, date?: string, userId?: number | null, voyageId?: number | null) => ipcRenderer.invoke('vente:finDeCaisse', agenceId, date, userId, voyageId),
         voyagesFinDeCaisse: (agenceId: number, date?: string) => ipcRenderer.invoke('vente:voyagesFinDeCaisse', agenceId, date),
     },
+    paiement: {
+        lancer: (demande: unknown, telephone: string, module?: string) => ipcRenderer.invoke('paiement:lancer', demande, telephone, module),
+        statut: (uuid: string, module?: string) => ipcRenderer.invoke('paiement:statut', uuid, module),
+        annuler: (uuid: string, module?: string) => ipcRenderer.invoke('paiement:annuler', uuid, module),
+        enAttente: (userId: number, module?: string) => ipcRenderer.invoke('paiement:enAttente', userId, module),
+        recu: (uuid: string) => ipcRenderer.invoke('paiement:recu', uuid),
+    },
     impression: {
         imprimerTicket: (hauteurMm?: number) => ipcRenderer.invoke('impression:ticket', hauteurMm),
         imprimerRecu: (hauteurMm?: number) => ipcRenderer.invoke('impression:recu', hauteurMm),
@@ -123,8 +130,9 @@ const api = {
         creer: (donnees: unknown) => ipcRenderer.invoke('convoi:creer', donnees),
     },
     versement: {
-        situation: (periode?: { du: string; au: string }) => ipcRenderer.invoke('versement:situation', periode),
-        payer: (demande: { dateVente: string; montant: number; moyen: string }) => ipcRenderer.invoke('versement:payer', demande),
+        situation: () => ipcRenderer.invoke('versement:situation'),
+        consultation: () => ipcRenderer.invoke('versement:consultation'),
+        payer: (demande: { dateVente: string; montant: number; moyen: string; voyageUuid?: string | null; montants?: Record<string, number> }) => ipcRenderer.invoke('versement:payer', demande),
         statut: (uuid: string) => ipcRenderer.invoke('versement:statut', uuid),
         abandonner: (uuid: string) => ipcRenderer.invoke('versement:abandonner', uuid),
         ouvrir: (adresse: string) => ipcRenderer.invoke('versement:ouvrir', adresse),

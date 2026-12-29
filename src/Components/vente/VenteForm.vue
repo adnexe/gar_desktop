@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { watchDebounced } from '@vueuse/core';
-import { Armchair, Banknote, Check, MapPin, RotateCcw, Ticket, User, X } from '@lucide/vue';
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { Armchair, Banknote, Check, MapPin, RotateCcw, Smartphone, Ticket, User, Wallet, X } from '@lucide/vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+import PaiementMobile from '@/Components/vente/PaiementMobile.vue';
 import SeatMap from '@/Components/vente/SeatMap.vue';
 import TicketRecu, { type Recu } from '@/Components/vente/TicketRecu.vue';
 import { Badge } from '@/Components/ui/badge';
@@ -50,14 +51,32 @@ const props = defineProps<{
     agenceId: number | null;
     villeDepartId: number | null;
     villes: VilleOption[];
+    /** Billet dont le paiement vient d'être confirmé depuis la page des ventes. */
+    aImprimer?: string | null;
 }>();
 
 const emit = defineEmits<{
     vendu: [vente: VenteDuJour];
     fermer: [];
+    imprime: [];
 }>();
 
 const session = useSessionStore();
+
+// Mobile money : le client paie sur son téléphone avant que le billet ne sorte.
+const MODES_PAIEMENT = [
+    { code: 'especes', libelle: 'Espèces', icone: Banknote, teinte: 'text-emerald-600 dark:text-emerald-400' },
+    { code: 'mobile_money', libelle: 'Mobile money', icone: Smartphone, teinte: 'text-orange-600 dark:text-orange-400' },
+] as const;
+const modePaiement = ref<(typeof MODES_PAIEMENT)[number]['code']>('especes');
+// Le numéro qui paie : repris de la fiche du client, sinon demandé avant de lancer.
+const telephonePaiement = ref('');
+const numeroPaiement = computed(() => {
+    const chiffres = telephonePaiement.value.replace(/\D/g, '');
+
+    return chiffres.length > 10 ? chiffres.slice(-10) : chiffres;
+});
+const suiviPaiements = ref<InstanceType<typeof PaiementMobile> | null>(null);
 
 const villeArriveeId = ref<number | null>(null);
 const rechercheVille = ref('');
@@ -320,6 +339,7 @@ function resetTout() {
     tarifActuel.value = null;
     typeBillet.value = 'aller';
     tarification.value = 'ordinaire';
+    modePaiement.value = 'especes';
     timbre.value = '';
     commission.value = '';
     placeSelectionnee.value = null;
@@ -370,6 +390,118 @@ async function imprimer(partie: 'ticket' | 'talon'): Promise<ResultatImpression>
     }
 }
 
+function demanderConfirmation() {
+    telephonePaiement.value = client.telephone.trim();
+    confirmationOuverte.value = true;
+}
+
+/** Imprime ticket et talon, puis valide la vente. */
+async function imprimerEtValider(recu: Recu, annulerSiEchec: boolean): Promise<boolean> {
+    const suiviUrl = await construireLienSuiviDepuisPoste('ticket', recu.numero, recu.uuid);
+    recus.value = [{ ...recu, suivi_url: suiviUrl }];
+
+    let impression: ResultatImpression;
+    try {
+        impression = await imprimer('ticket');
+    } catch (e) {
+        impression = { ok: false, erreur: messageErreurInconnue(e, "L'impression n'a pas pu être lancée.") };
+    }
+
+    if (!impression.ok) {
+        const motif = impression.erreur ?? 'Impression non confirmée par le système.';
+        recus.value = [];
+
+        // Un billet déjà payé ne s'annule pas : on le réimprimera.
+        if (!annulerSiEchec) {
+            erreur.value = `Billet ${recu.numero} payé mais pas imprimé : ${motif}. Réimprimez-le depuis « Mobile money en attente ».`;
+            return false;
+        }
+
+        try {
+            await window.api.vente.annulerImpression(recu.uuid, motif);
+            erreur.value = `Ticket ${recu.numero} annulé : ${motif}. La vente n'est pas comptabilisée.`;
+        } catch (e) {
+            erreur.value = `Impression non confirmée pour le ticket ${recu.numero}, mais l'annulation automatique a échoué : ${messageErreurInconnue(e, motif)}. Vérifiez avant de revendre la place.`;
+        }
+
+        return false;
+    }
+
+    // Le ticket client est sorti : le talon part en second job (coupe entre
+    // les deux). Son échec n'annule pas la vente, on avertit simplement.
+    try {
+        const talon = await imprimer('talon');
+        if (!talon.ok) {
+            erreur.value = `Le ticket est imprimé, mais le talon de contrôle n'est pas sorti : ${talon.erreur ?? 'erreur inconnue'}.`;
+        }
+    } catch (e) {
+        erreur.value = `Le ticket est imprimé, mais le talon de contrôle n'est pas sorti : ${messageErreurInconnue(e, 'erreur inconnue')}.`;
+    }
+
+    const confirmationImpression = await window.api.vente.confirmerImpression(recu.uuid);
+    if (!confirmationImpression.ok) {
+        erreur.value = confirmationImpression.erreur
+            ?? `Le ticket ${recu.numero} a peut-être été imprimé, mais la validation locale a échoué. Vérifiez avant de revendre la place.`;
+        return false;
+    }
+
+    return true;
+}
+
+function signalerVente(recu: Recu & { commission?: number; client_telephone?: string | null; mode_paiement?: 'especes' | 'mobile_money' }, trajet: string) {
+    emit('vendu', {
+        uuid: recu.uuid,
+        numero_ticket: recu.numero,
+        heure: recu.created_at.split(' ')[1],
+        trajet,
+        numero_place: recu.numero_place,
+        type_billet: recu.type_billet,
+        montant: recu.montant,
+        timbre: recu.timbre,
+        commission: recu.commission ?? 0,
+        total: recu.total,
+        client: recu.client,
+        client_telephone: recu.client_telephone ?? null,
+        mode_paiement: recu.mode_paiement ?? 'especes',
+    });
+}
+
+/** Le client a payé : on sort son billet. */
+async function imprimerBilletPaye(uuid: string) {
+    if (enVente.value) return;
+    enVente.value = true;
+    erreur.value = null;
+
+    try {
+        const reponse = await window.api.paiement.recu(uuid);
+        if (!reponse.ok) throw new Error(reponse.erreur);
+        const recu = reponse.donnees as Recu;
+        if (await imprimerEtValider(recu, false)) {
+            signalerVente(recu, `${recu.ville_depart} - ${recu.ville_arrivee}`);
+        }
+    } catch (e) {
+        erreur.value = messageErreurInconnue(e, "Le billet n'a pas pu être imprimé. Réessayez.");
+    } finally {
+        await suiviPaiements.value?.recharger();
+        enVente.value = false;
+    }
+}
+
+onMounted(async () => {
+    const uuid = props.aImprimer;
+    if (!uuid) return;
+    emit('imprime');
+    // La fenêtre finit de s'ouvrir avant que l'imprimante ne la photographie.
+    await new Promise((fin) => setTimeout(fin, 400));
+    await imprimerBilletPaye(uuid);
+    // Venu de la page des ventes : on y retourne. Une erreur, elle, reste affichée ici.
+    if (!erreur.value) emit('fermer');
+});
+
+function placesLiberees() {
+    if (voyageSelectionne.value) chargerVoyagesConservantSelection(voyageSelectionne.value.id);
+}
+
 /**
  * Enregistre la vente (après confirmation) puis imprime le ticket.
  * Le formulaire n'est PAS réinitialisé : on peut réimprimer le dernier
@@ -382,75 +514,49 @@ async function vendre() {
     enVente.value = true;
     erreur.value = null;
     const idVoyageCourant = voyageSelectionne.value.id;
+    const demande = {
+        agenceId: props.agenceId,
+        voyageId: voyageSelectionne.value.id,
+        trajetId: trajetActuel.value.id,
+        agentId: session.agentId,
+        userId: session.userId,
+        typeBillet: typeBillet.value,
+        tarification: tarification.value,
+        numeroPlace: placeSelectionnee.value,
+        timbre: timbreValeur.value,
+        commission: commissionValeur.value,
+        client: { telephone: client.telephone || null, nom: client.nom || null, prenoms: client.prenoms || null, cni: client.cni || null },
+    };
 
     try {
-        const reponse = (await window.api.vente.vendre({
-            agenceId: props.agenceId,
-            voyageId: voyageSelectionne.value.id,
-            trajetId: trajetActuel.value.id,
-            agentId: session.agentId,
-            userId: session.userId,
-            typeBillet: typeBillet.value,
-            tarification: tarification.value,
-            numeroPlace: placeSelectionnee.value,
-            timbre: timbreValeur.value,
-            commission: commissionValeur.value,
-            client: { telephone: client.telephone || null, nom: client.nom || null, prenoms: client.prenoms || null, cni: client.cni || null },
-        })) as { ok: boolean; ticket?: Recu; erreur?: string };
+        if (modePaiement.value === 'mobile_money') {
+            // La fiche client garde ce numéro si elle n'en avait pas.
+            demande.client.telephone ??= numeroPaiement.value;
+            const reponse = await window.api.paiement.lancer(demande, numeroPaiement.value);
+            confirmationOuverte.value = false;
+            if (!reponse.ok) {
+                erreur.value = reponse.erreur ?? "Le paiement n'a pas pu être lancé.";
+                return;
+            }
+            const { recu } = reponse.donnees as { recu: Recu };
+            modePaiement.value = 'especes';
+            await chargerVoyagesConservantSelection(idVoyageCourant);
+            await suiviPaiements.value?.suivre(recu.uuid);
+            return;
+        }
+
+        const reponse = (await window.api.vente.vendre(demande)) as { ok: boolean; ticket?: Recu; erreur?: string };
 
         if (!reponse.ok || !reponse.ticket) {
-            erreur.value = reponse.erreur ?? "La vente n'a pas pu être enregistrée. Réessaie, rien n'a été perdu.";
+            erreur.value = reponse.erreur ?? "La vente n'a pas pu être enregistrée. Réessayez : aucune donnée n'a été perdue.";
             confirmationOuverte.value = false;
             return;
         }
 
         confirmationOuverte.value = false;
-        const suiviUrl = await construireLienSuiviDepuisPoste('ticket', reponse.ticket.numero, reponse.ticket.uuid);
-        recus.value = [{
-            ...reponse.ticket,
-            suivi_url: suiviUrl,
-        }];
 
-        let impression: ResultatImpression;
-        try {
-            impression = await imprimer('ticket');
-        } catch (e) {
-            impression = {
-                ok: false,
-                erreur: messageErreurInconnue(e, "L'impression n'a pas pu être lancée."),
-            };
-        }
-
-        if (!impression.ok) {
-            const motif = impression.erreur ?? 'Impression non confirmée par le système.';
-            recus.value = [];
-
-            try {
-                await window.api.vente.annulerImpression(reponse.ticket.uuid, motif);
-                erreur.value = `Ticket ${reponse.ticket.numero} annulé : ${motif}. La vente n'est pas comptabilisée.`;
-            } catch (e) {
-                erreur.value = `Impression non confirmée pour le ticket ${reponse.ticket.numero}, mais l'annulation automatique a échoué : ${messageErreurInconnue(e, motif)}. Vérifiez avant de revendre la place.`;
-            }
-
+        if (!await imprimerEtValider(reponse.ticket, true)) {
             await chargerVoyagesConservantSelection(idVoyageCourant);
-            return;
-        }
-
-        // Le ticket client est sorti : le talon part en second job (coupe entre
-        // les deux). Son échec n'annule pas la vente, on avertit simplement.
-        try {
-            const talon = await imprimer('talon');
-            if (!talon.ok) {
-                erreur.value = `Le ticket est imprimé, mais le talon de contrôle n'est pas sorti : ${talon.erreur ?? 'erreur inconnue'}.`;
-            }
-        } catch (e) {
-            erreur.value = `Le ticket est imprimé, mais le talon de contrôle n'est pas sorti : ${messageErreurInconnue(e, 'erreur inconnue')}.`;
-        }
-
-        const confirmationImpression = await window.api.vente.confirmerImpression(reponse.ticket.uuid);
-        if (!confirmationImpression.ok) {
-            erreur.value = confirmationImpression.erreur
-                ?? `Le ticket ${reponse.ticket.numero} a peut-être été imprimé, mais la validation locale a échoué. Vérifiez avant de revendre la place.`;
             return;
         }
 
@@ -458,27 +564,14 @@ async function vendre() {
             voyageSelectionne.value?.places_occupees.push(reponse.ticket.numero_place);
         }
 
-        emit('vendu', {
-            uuid: reponse.ticket.uuid,
-            numero_ticket: reponse.ticket.numero,
-            heure: reponse.ticket.created_at.split(' ')[1],
-            trajet: trajetActuel.value.nom ?? '',
-            numero_place: reponse.ticket.numero_place,
-            type_billet: reponse.ticket.type_billet,
-            montant: reponse.ticket.montant,
-            timbre: reponse.ticket.timbre,
-            commission: commissionValeur.value,
-            total: reponse.ticket.total,
-            client: reponse.ticket.client,
-            client_telephone: client.telephone.trim() || null,
-        });
+        signalerVente(reponse.ticket, trajetActuel.value.nom ?? '');
 
         // Le formulaire reste tel quel ; la prochaine place libre est déjà
         // sélectionnée pour une éventuelle revente immédiate.
         venteEffectuee.value = true;
         await chargerVoyagesConservantSelection(idVoyageCourant);
     } catch (e) {
-        erreur.value = messageErreurInconnue(e, "Un souci est survenu pendant la vente. Réessaie, rien n'a été perdu.");
+        erreur.value = messageErreurInconnue(e, "Une erreur est survenue pendant la vente. Réessayez : aucune donnée n'a été perdue.");
     } finally {
         enVente.value = false;
     }
@@ -679,47 +772,50 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                             </Select>
                         </div>
 
-                        <div class="flex flex-col gap-2">
+                        <div role="radiogroup" aria-label="Type de billet" class="grid grid-cols-2 gap-3">
                             <label
-                                class="flex cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
-                                :class="typeBillet === 'aller' ? 'border-primary bg-primary/5 font-medium' : ''"
+                                class="relative flex flex-col items-center justify-center gap-0.5 rounded-[12px] border px-3 py-2.5 text-center text-sm transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 cursor-pointer"
+                                :class="typeBillet === 'aller' ? 'border-primary bg-primary/5 font-medium' : 'text-muted-foreground hover:bg-muted/40'"
                             >
-                                <span class="flex items-center gap-2">
-                                    <input
-                                        v-model="typeBillet"
-                                        type="radio"
-                                        value="aller"
-                                        class="size-4 accent-primary"
-                                    />
-                                    Aller simple
-                                </span>
-                                <span v-if="grilleActive" class="font-semibold">
+                                <input v-model="typeBillet" type="radio" value="aller" class="sr-only" />
+                                Aller simple
+                                <span v-if="grilleActive" class="font-semibold text-foreground">
                                     {{ formatMontant(grilleActive.aller ?? 0) }} FCFA
                                 </span>
                             </label>
                             <label
-                                class="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+                                class="relative flex flex-col items-center justify-center gap-0.5 rounded-[12px] border px-3 py-2.5 text-center text-sm transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
                                 :class="[
-                                    allerRetourDisponible ? 'cursor-pointer' : 'cursor-not-allowed text-muted-foreground',
-                                    typeBillet === 'aller_retour' ? 'border-primary bg-primary/5 font-medium' : '',
+                                    allerRetourDisponible ? 'cursor-pointer' : 'cursor-not-allowed opacity-50',
+                                    typeBillet === 'aller_retour' ? 'border-primary bg-primary/5 font-medium' : 'text-muted-foreground',
                                 ]"
                             >
-                                <span class="flex items-center gap-2">
-                                    <input
-                                        v-model="typeBillet"
-                                        type="radio"
-                                        value="aller_retour"
-                                        :disabled="!allerRetourDisponible"
-                                        class="size-4 accent-primary"
-                                    />
-                                    Aller-retour
-                                </span>
-                                <span v-if="grilleActive && allerRetourDisponible" class="font-semibold">
+                                <input v-model="typeBillet" type="radio" value="aller_retour" :disabled="!allerRetourDisponible" class="sr-only" />
+                                Aller-retour
+                                <span v-if="grilleActive && allerRetourDisponible" class="font-semibold text-foreground">
                                     {{ formatMontant(grilleActive.aller_retour ?? 0) }} FCFA
                                 </span>
                                 <span v-else-if="tarifActuel" class="text-xs">Non défini</span>
                             </label>
                         </div>
+                    </div>
+                </section>
+
+                <section class="shrink-0 rounded-[14px] border carte-douce">
+                    <p class="flex items-center gap-2 rounded-t-[13px] border-b bg-muted/50 px-3 py-2 text-sm font-semibold">
+                        <Wallet class="size-4" /> Mode de paiement
+                    </p>
+                    <div role="radiogroup" aria-label="Mode de paiement" class="grid grid-cols-2 gap-3 p-4">
+                        <label
+                            v-for="mode in MODES_PAIEMENT"
+                            :key="mode.code"
+                            class="relative flex cursor-pointer items-center justify-center gap-2 rounded-[12px] border px-3 py-2.5 text-sm transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+                            :class="modePaiement === mode.code ? 'border-primary bg-primary/5 font-medium' : 'text-muted-foreground hover:bg-muted/40'"
+                        >
+                            <input v-model="modePaiement" type="radio" name="mode-paiement" :value="mode.code" class="sr-only" />
+                            <component :is="mode.icone" class="size-4 shrink-0" :class="mode.teinte" />
+                            {{ mode.libelle }}
+                        </label>
                     </div>
                 </section>
             </div>
@@ -793,6 +889,15 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
             </div>
         </div>
 
+        <PaiementMobile
+            v-if="session.userId"
+            ref="suiviPaiements"
+            :user-id="session.userId"
+            :impression-en-cours="enVente"
+            @imprimer="imprimerBilletPaye"
+            @libere="placesLiberees"
+        />
+
         <!-- Barre d'actions : ne fait pas partie du flux scrollable. -->
         <div class="shrink-0 flex flex-wrap items-center justify-end gap-2 border-t bg-background px-6 py-3">
             <span v-if="voyageSelectionne" class="mr-auto text-sm text-muted-foreground">
@@ -811,7 +916,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 <RotateCcw />
                 Nouveau ticket
             </Button>
-            <Button :disabled="!peutVendre" @click="confirmationOuverte = true">
+            <Button :disabled="!peutVendre" @click="demanderConfirmation">
                 <Ticket />
                 {{ venteEffectuee ? 'Vendre à nouveau' : 'Vendre' }}
             </Button>
@@ -824,7 +929,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
             <DialogHeader>
                 <DialogTitle>Confirmer la vente ?</DialogTitle>
                 <DialogDescription>
-                    Vérifiez les informations avant d'imprimer le ticket.
+                    Vérifiez les informations avant {{ modePaiement === 'mobile_money' ? 'de lancer le paiement' : "d'imprimer le ticket" }}.
                 </DialogDescription>
             </DialogHeader>
 
@@ -864,15 +969,21 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </div>
             </div>
 
+            <div v-if="modePaiement === 'mobile_money'" class="grid gap-1.5">
+                <Label for="telephone_paiement">Numéro mobile money du client</Label>
+                <Input id="telephone_paiement" v-model="telephonePaiement" type="tel" inputmode="tel" maxlength="20" placeholder="Ex : 0700000000" />
+                <p class="text-xs text-muted-foreground">Le client paie sur son téléphone ; le billet s'imprime une fois payé.</p>
+            </div>
+
             <DialogFooter class="gap-2">
                 <Button variant="outline" @click="confirmationOuverte = false">
                     <X />
                     Fermer
                 </Button>
-                <Button :disabled="enVente" @click="vendre">
+                <Button :disabled="enVente || (modePaiement === 'mobile_money' && numeroPaiement.length !== 10)" @click="vendre">
                     <Spinner v-if="enVente" />
                     <Check v-else />
-                    {{ enVente ? 'Vente en cours…' : 'Confirmer' }}
+                    {{ enVente ? 'Vente en cours…' : modePaiement === 'mobile_money' ? 'Lancer le paiement' : 'Confirmer' }}
                 </Button>
             </DialogFooter>
         </DialogContent>

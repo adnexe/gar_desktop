@@ -1,5 +1,6 @@
 import { BagageService, type DemandeBagage } from '../services/BagageService';
 import { messageErreurNumerotation } from './NumeroOperationError';
+import { paiementBilletService } from '../services/PaiementBilletService';
 
 const service = new BagageService();
 
@@ -23,6 +24,7 @@ export const BagageController = {
     },
     confirmerImpression: (uuid: string) => {
         const ok = service.confirmerImpression(uuid);
+        if (ok) paiementBilletService.envoyerSiPayeEnLigne('bagage', uuid);
 
         return ok
             ? { ok: true as const }

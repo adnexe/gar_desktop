@@ -13,6 +13,8 @@ export interface RapportFinDeCaisse {
         commission_total: number;
         montant_total: number;
         montant_net: number;
+        /** Payé sur le téléphone du client : la caissière ne l'a pas en main. */
+        mobile_money?: number;
     }[];
     nombre_tickets_total: number;
     montant_total: number;
@@ -20,6 +22,7 @@ export interface RapportFinDeCaisse {
     timbre_total: number;
     commission_total: number;
     montant_net_total: number;
+    mobile_money_total?: number;
     agents: string[];
 }
 
@@ -84,9 +87,13 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                 <span>Commission</span>
                 <span>-{{ formatMontant(v.commission_total) }}</span>
             </div>
+            <div v-if="v.mobile_money" class="ligne" style="display:flex;justify-content:space-between;font-size:11px">
+                <span>Mobile money</span>
+                <span>-{{ formatMontant(v.mobile_money) }}</span>
+            </div>
             <div class="ligne" style="display:flex;justify-content:space-between;font-size:11px;font-weight:700">
-                <span>Net</span>
-                <span>{{ formatMontant(v.montant_net) }}</span>
+                <span>Net espèces</span>
+                <span>{{ formatMontant(v.montant_net - (v.mobile_money ?? 0)) }}</span>
             </div>
         </div>
 
@@ -114,9 +121,17 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
             <span>Montant global encaissé</span>
             <span>{{ formatMontant(rapport.montant_total) }}</span>
         </div>
+        <div class="ligne" style="display:flex;justify-content:space-between;font-weight:700">
+            <span>Dont espèces</span>
+            <span>{{ formatMontant(rapport.montant_total - (rapport.mobile_money_total ?? 0)) }}</span>
+        </div>
+        <div class="ligne" style="display:flex;justify-content:space-between">
+            <span>Dont mobile money</span>
+            <span>{{ formatMontant(rapport.mobile_money_total ?? 0) }}</span>
+        </div>
         <div class="ligne" style="display:flex;justify-content:space-between;font-weight:700;font-size:13px">
-            <span>Net après déduction</span>
-            <span>{{ formatMontant(rapport.montant_net_total) }}</span>
+            <span>Net à remettre en espèces</span>
+            <span>{{ formatMontant(rapport.montant_net_total - (rapport.mobile_money_total ?? 0)) }}</span>
         </div>
     </div>
 </template>

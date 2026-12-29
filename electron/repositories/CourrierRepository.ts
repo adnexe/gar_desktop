@@ -25,9 +25,12 @@ export interface NouveauCourrier {
     prixExpedition: number;
     colis: LigneColis[];
     numeroCourrier?: string | null;
+    modePaiement?: 'especes' | 'mobile_money';
+    telephonePaiement?: string | null;
 }
 
 export interface CourrierDuJour {
+    mode_paiement?: 'especes' | 'mobile_money';
     uuid: string;
     numero_courrier: string;
     heure: string;
@@ -58,7 +61,7 @@ export class CourrierRepository {
                 `SELECT c.uuid, c.numero_courrier, time(c.created_at) AS heure, v.nom AS destination,
                         (cl.prenoms || ' ' || cl.nom) AS destinataire, cl.telephone AS destinataire_telephone,
                         (ex.prenoms || ' ' || ex.nom) AS expediteur, ex.telephone AS expediteur_telephone,
-                        c.montant_total, c.montant_colis
+                        c.montant_total, c.montant_colis, c.mode_paiement
                  FROM courriers c
                  JOIN villes v ON v.id = c.ville_arrivee_id
                  JOIN clients cl ON cl.id = c.destinataire_id
@@ -77,6 +80,7 @@ export class CourrierRepository {
         nombre_colis: number;
         montant_total: number;
         valeur_colis: number;
+        mobile_money_total: number;
         agents: string[];
     } {
         const db = getDb();
@@ -84,6 +88,7 @@ export class CourrierRepository {
             .prepare(
                 `SELECT COUNT(*) AS nombre_courriers,
                         COALESCE(SUM(montant_total), 0) AS montant_total,
+                        COALESCE(SUM(CASE WHEN mode_paiement = 'mobile_money' THEN montant_total ELSE 0 END), 0) AS mobile_money_total,
                         COALESCE(SUM(montant_colis), 0) AS valeur_colis,
                         COALESCE((SELECT SUM(co.quantite) FROM colis co
                                   WHERE co.courrier_id IN (
@@ -100,7 +105,7 @@ export class CourrierRepository {
             .get(
                 agenceId, date ?? 'now', voyageId ?? null, voyageId ?? null, userId ?? null, userId ?? null,
                 agenceId, date ?? 'now', voyageId ?? null, voyageId ?? null, userId ?? null, userId ?? null,
-            ) as { nombre_courriers: number; nombre_colis: number; montant_total: number; valeur_colis: number };
+            ) as { nombre_courriers: number; nombre_colis: number; montant_total: number; valeur_colis: number; mobile_money_total: number };
 
         const destinations = db
             .prepare(
@@ -213,8 +218,8 @@ export class CourrierRepository {
         return db.transaction(() => {
             const info = db
                 .prepare(
-                    `INSERT INTO courriers (uuid, numero_courrier, agence_depart_id, ville_arrivee_id, agence_arrivee_id, voyage_id, voyage_uuid, expediteur_id, destinataire_id, user_id, agent_id, prix_expedition, montant_colis, montant_total, statut, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'impression_en_attente', ?, ?)`,
+                    `INSERT INTO courriers (uuid, numero_courrier, agence_depart_id, ville_arrivee_id, agence_arrivee_id, voyage_id, voyage_uuid, expediteur_id, destinataire_id, user_id, agent_id, prix_expedition, montant_colis, montant_total, statut, created_at, updated_at, mode_paiement, paiement_telephone)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'impression_en_attente', ?, ?, ?, ?)`,
                 )
                 .run(
                     uuid,
@@ -233,6 +238,8 @@ export class CourrierRepository {
                     montantTotal,
                     maintenant,
                     maintenant,
+                    donnees.modePaiement ?? 'especes',
+                    donnees.telephonePaiement ?? null,
                 );
 
             const courrierId = Number(info.lastInsertRowid);

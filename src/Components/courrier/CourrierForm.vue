@@ -14,6 +14,11 @@ import {
     SelectValue,
 } from '@/Components/ui/select';
 import CourrierRecu from '@/Components/courrier/CourrierRecu.vue';
+import ChoixModePaiement from '@/Components/paiement/ChoixModePaiement.vue';
+import NumeroPaiement from '@/Components/paiement/NumeroPaiement.vue';
+import PaiementMobile from '@/Components/vente/PaiementMobile.vue';
+import { useModePaiement } from '@/composables/useModePaiement';
+import { dateHeureRecu } from '@/lib/dateRecu';
 import { useConfigStore, type CompagnieLocale } from '@/Stores/config';
 import { attendreRenduImpression, hauteurZoneImpressionMm } from '@/lib/impression';
 import { construireLienSuiviDepuisPoste } from '@/lib/suiviPublic';
@@ -34,10 +39,15 @@ const typeLabel: Record<string, string> = {
     autre: 'Autre',
 };
 
+/** `aImprimer` : un courrier que le client vient de payer en ligne, à sortir à l'ouverture. */
+const props = defineProps<{ aImprimer?: string | null }>();
 const emit = defineEmits<{
     enregistre: [courrier: CourrierDuJour];
     fermer: [];
+    imprime: [];
 }>();
+const { mode: modePaiement, telephone: telephonePaiement, numero: numeroPaiement, enLigne, complet: paiementComplet, reinitialiser: reinitialiserPaiement } = useModePaiement();
+const suiviPaiements = ref<InstanceType<typeof PaiementMobile> | null>(null);
 
 const config = useConfigStore();
 const session = useSessionStore();
@@ -240,6 +250,7 @@ function resetSaisie() {
     nouveauColis.quantite = 1;
     nouveauColis.prix = 0;
     colisListe.value = [];
+    reinitialiserPaiement();
     prixExpedition.value = null;
     pourcentageExpedition.value = 10;
     expeditionManuelle.value = false;
@@ -263,6 +274,7 @@ function resetTout() {
     nouveauColis.quantite = 1;
     nouveauColis.prix = 0;
     colisListe.value = [];
+    reinitialiserPaiement();
     prixExpedition.value = null;
     pourcentageExpedition.value = 10;
     expeditionManuelle.value = false;
@@ -315,6 +327,118 @@ async function reimprimer(partie: 'recu' | 'etiquette') {
     }
 }
 
+type Recu = NonNullable<typeof recu.value>;
+
+/** Imprime le reçu et l'étiquette, puis valide la vente. Une vente payée en ligne n'est jamais annulée. */
+async function imprimerEtValider(nouveau: Recu, annulerSiEchec: boolean): Promise<boolean> {
+    recu.value = nouveau;
+
+    let impression: ResultatImpression;
+    try {
+        impression = await imprimer('recu');
+    } catch (e) {
+        impression = { ok: false, erreur: messageErreurInconnue(e, "L'impression n'a pas pu être lancée.") };
+    }
+
+    if (!impression.ok) {
+        const motif = impression.erreur ?? 'Impression non confirmée par le système.';
+        recu.value = null;
+
+        if (!annulerSiEchec) {
+            erreur.value = `Courrier ${nouveau.numero_courrier} payé mais non imprimé : ${motif}. Réessayez avec « Confirmer » sur la page Courrier.`;
+            return false;
+        }
+
+        try {
+            await window.api.courrier.annulerImpression(nouveau.uuid, motif);
+            erreur.value = `Courrier ${nouveau.numero_courrier} annulé : ${motif}. La vente n'est pas comptabilisée.`;
+        } catch (e) {
+            erreur.value = `Impression non confirmée pour le courrier ${nouveau.numero_courrier}, mais l'annulation automatique a échoué : ${messageErreurInconnue(e, motif)}. Vérifiez avant de continuer.`;
+        }
+
+        return false;
+    }
+
+    // Le reçu client est sorti : l'étiquette colis part en second job.
+    // Son échec n'annule pas l'envoi, on avertit simplement.
+    try {
+        const etiquette = await imprimer('etiquette');
+        if (!etiquette.ok) {
+            erreur.value = `Le reçu est imprimé, mais l'étiquette colis n'est pas sortie : ${etiquette.erreur ?? 'erreur inconnue'}.`;
+        }
+    } catch (e) {
+        erreur.value = `Le reçu est imprimé, mais l'étiquette colis n'est pas sortie : ${messageErreurInconnue(e, 'erreur inconnue')}.`;
+    }
+
+    const confirmation = await window.api.courrier.confirmerImpression(nouveau.uuid);
+    if (!confirmation.ok) {
+        erreur.value = confirmation.erreur
+            ?? `Le reçu courrier ${nouveau.numero_courrier} a peut-être été imprimé, mais la validation locale a échoué. Vérifiez avant de continuer.`;
+        return false;
+    }
+
+    return true;
+}
+function signaler(vendu: Recu, mode: 'especes' | 'mobile_money') {
+    emit('enregistre', {
+        uuid: vendu.uuid,
+        numero_courrier: vendu.numero_courrier,
+        heure: vendu.created_at.split(' ')[1],
+        destination: vendu.destination,
+        destinataire: vendu.destinataire_nom,
+        destinataire_telephone: vendu.destinataire_telephone,
+        expediteur: vendu.expediteur_nom,
+        expediteur_telephone: vendu.expediteur_telephone,
+        montant_total: vendu.montant_total,
+        montant_colis: vendu.montant_colis,
+        mode_paiement: mode,
+    });
+}
+
+/** Le client a payé : on sort son reçu à partir de ce qui est enregistré sur le poste. */
+async function imprimerPaye(uuid: string) {
+    if (enregistrement.value) return;
+    enregistrement.value = true;
+    erreur.value = '';
+
+    try {
+        const details = (await window.api.courrier.details(uuid)) as (Omit<Recu, 'expediteur' | 'destinataire' | 'voyage' | 'suivi_url' | 'compagnie'> & Record<string, unknown>) | null;
+        if (!details) throw new Error('Courrier introuvable sur ce poste.');
+        const paye: Recu = {
+            ...details,
+            voyage: details.voyage as string | null,
+            expediteur: `${details.expediteur_nom} (${details.expediteur_telephone})`,
+            destinataire: `${details.destinataire_nom} (${details.destinataire_telephone})`,
+            colis: details.colis.map((c) => ({ ...c, type: typeLabel[c.type] ?? c.type })),
+            created_at: dateHeureRecu(details.created_at),
+            suivi_url: await construireLienSuiviDepuisPoste('courrier', details.numero_courrier, details.uuid),
+            compagnie: config.compagnie,
+        };
+        if (await imprimerEtValider(paye, false)) signaler(paye, 'mobile_money');
+    } catch (e) {
+        erreur.value = messageErreurInconnue(e, "Le reçu n'a pas pu être imprimé. Réessayez.");
+    } finally {
+        await suiviPaiements.value?.recharger();
+        enregistrement.value = false;
+    }
+}
+
+onMounted(async () => {
+    const uuid = props.aImprimer;
+    if (!uuid) return;
+    emit('imprime');
+    // La fenêtre finit de s'ouvrir avant que l'imprimante ne la photographie.
+    await new Promise((fin) => setTimeout(fin, 400));
+    await imprimerPaye(uuid);
+    // Venu de la liste d'attente : on y retourne. Une erreur, elle, reste affichée ici.
+    if (!erreur.value) emit('fermer');
+});
+
+function demanderConfirmation() {
+    telephonePaiement.value = expediteur.telephone.trim();
+    confirmationOuverte.value = true;
+}
+
 async function envoyer() {
     if (!config.agence || !villeArriveeId.value || !session.userId) {
         erreur.value = 'Choisissez la ville de destination.';
@@ -329,8 +453,7 @@ async function envoyer() {
     const userId = session.userId;
     const prixExpeditionActuel = prixExpedition.value ?? 0;
 
-    try {
-        const reponse = (await window.api.courrier.enregistrer({
+    const demande = {
             agenceId: agenceActuelle.id,
             villeArriveeId: villeArriveeIdActuelle,
             agenceArriveeId: agenceArriveeIdActuelle,
@@ -344,14 +467,30 @@ async function envoyer() {
             // Objets simples (non réactifs) : un proxy Vue casse la sérialisation
             // structured-clone d'Electron (« An object could not be cloned »).
             colis: colisListe.value.map((c) => ({ nom: c.nom, type: c.type, quantite: c.quantite, prix: c.prix })),
-        })) as {
+        };
+
+    try {
+        if (enLigne.value) {
+            const lance = await window.api.paiement.lancer(demande, numeroPaiement.value, 'courrier');
+            confirmationOuverte.value = false;
+            if (!lance.ok) {
+                erreur.value = lance.erreur ?? "Le paiement n'a pas pu être lancé.";
+                return;
+            }
+            const { recu: enAttente } = lance.donnees as { recu: { uuid: string } };
+            resetSaisie();
+            await suiviPaiements.value?.suivre(enAttente.uuid);
+            return;
+        }
+
+        const reponse = (await window.api.courrier.enregistrer(demande)) as {
             ok: boolean;
             courrier?: { uuid: string; numeroCourrier: string; montantColis: number; montantTotal: number; created_at: string };
             erreur?: string;
         };
 
         if (!reponse.ok || !reponse.courrier) {
-            erreur.value = reponse.erreur ?? "L'enregistrement n'a pas abouti. Réessaie, rien n'a été perdu.";
+            erreur.value = reponse.erreur ?? "L'enregistrement n'a pas abouti. Réessayez : aucune donnée n'a été perdue.";
             confirmationOuverte.value = false;
             return;
         }
@@ -392,66 +531,13 @@ async function envoyer() {
             suivi_url: suiviUrl,
             compagnie: config.compagnie,
         };
-        recu.value = dernierRecu;
 
-        let impression: ResultatImpression;
-        try {
-            impression = await imprimer('recu');
-        } catch (e) {
-            impression = {
-                ok: false,
-                erreur: messageErreurInconnue(e, "L'impression n'a pas pu être lancée."),
-            };
-        }
+        if (!await imprimerEtValider(dernierRecu, true)) return;
 
-        if (!impression.ok) {
-            const motif = impression.erreur ?? 'Impression non confirmée par le système.';
-            recu.value = null;
-
-            try {
-                await window.api.courrier.annulerImpression(reponse.courrier.uuid, motif);
-                erreur.value = `Courrier ${reponse.courrier.numeroCourrier} annulé : ${motif}. La vente n'est pas comptabilisée.`;
-            } catch (e) {
-                erreur.value = `Impression non confirmée pour le courrier ${reponse.courrier.numeroCourrier}, mais l'annulation automatique a échoué : ${messageErreurInconnue(e, motif)}. Vérifiez avant de continuer.`;
-            }
-
-            return;
-        }
-
-        // Le reçu client est sorti : l'étiquette colis part en second job.
-        // Son échec n'annule pas l'envoi, on avertit simplement.
-        try {
-            const etiquette = await imprimer('etiquette');
-            if (!etiquette.ok) {
-                erreur.value = `Le reçu est imprimé, mais l'étiquette colis n'est pas sortie : ${etiquette.erreur ?? 'erreur inconnue'}.`;
-            }
-        } catch (e) {
-            erreur.value = `Le reçu est imprimé, mais l'étiquette colis n'est pas sortie : ${messageErreurInconnue(e, 'erreur inconnue')}.`;
-        }
-
-        const confirmation = await window.api.courrier.confirmerImpression(reponse.courrier.uuid);
-        if (!confirmation.ok) {
-            erreur.value = confirmation.erreur
-                ?? `Le reçu courrier ${reponse.courrier.numeroCourrier} a peut-être été imprimé, mais la validation locale a échoué. Vérifiez avant de continuer.`;
-            return;
-        }
-
-        emit('enregistre', {
-            uuid: reponse.courrier.uuid,
-            numero_courrier: reponse.courrier.numeroCourrier,
-            heure: reponse.courrier.created_at.split(' ')[1],
-            destination,
-            destinataire: dernierRecu.destinataire_nom,
-            destinataire_telephone: dernierRecu.destinataire_telephone,
-            expediteur: dernierRecu.expediteur_nom,
-            expediteur_telephone: dernierRecu.expediteur_telephone,
-            montant_total: reponse.courrier.montantTotal,
-            montant_colis: reponse.courrier.montantColis,
-        });
-
+        signaler(dernierRecu, 'especes');
         resetSaisie();
     } catch (e) {
-        erreur.value = messageErreurInconnue(e, "L'enregistrement n'a pas abouti. Réessaie, rien n'a été perdu.");
+        erreur.value = messageErreurInconnue(e, "L'enregistrement n'a pas abouti. Réessayez : aucune donnée n'a été perdue.");
         confirmationOuverte.value = false;
     } finally {
         enregistrement.value = false;
@@ -488,7 +574,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                         </SelectContent>
                     </Select>
                     <p v-if="villeArriveeId && agencesDestination.length === 0" class="text-xs text-muted-foreground">
-                        Aucune agence dans cette ville — le colis sera retirable dans n'importe laquelle.
+                        Aucune agence dans cette ville : retrait possible dans toute agence.
                     </p>
                 </div>
                 <div class="space-y-1.5">
@@ -578,7 +664,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </div>
 
                 <p v-if="colisListe.length === 0" class="mt-4 text-sm text-muted-foreground">
-                    Aucun colis ajouté pour l'instant.
+                    Aucun colis ajouté.
                 </p>
 
                 <table v-else class="mt-4 w-full text-sm">
@@ -649,6 +735,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </div>
             </div>
 
+            <ChoixModePaiement v-model="modePaiement" />
+
             <div v-if="recu" class="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border carte-douce border-primary/30 bg-primary/5 p-4">
                 <div>
                     <p class="text-sm font-semibold">Dernier courrier enregistré : {{ recu.numero_courrier }}</p>
@@ -664,9 +752,9 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
         <!-- Barre d'actions fixe : hors de la zone qui défile. -->
         <div class="shrink-0 flex items-center justify-end gap-2 border-t bg-background px-6 py-3">
             <Button variant="outline" @click="emit('fermer')">Fermer</Button>
-            <Button :disabled="!peutEnvoyer" @click="confirmationOuverte = true">
+            <Button :disabled="!peutEnvoyer" @click="demanderConfirmation">
                 <Send />
-                {{ enregistrement ? 'Enregistrement…' : 'Enregistrer et imprimer' }}
+                {{ enregistrement ? 'Enregistrement…' : enLigne ? 'Enregistrer et faire payer' : 'Enregistrer et imprimer' }}
             </Button>
         </div>
 
@@ -675,7 +763,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
         <div v-if="confirmationOuverte" class="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div class="w-full max-w-md rounded-[14px] border carte-douce bg-background p-5 shadow-xl">
                 <h3 class="text-lg font-semibold">Confirmer l'envoi du courrier ?</h3>
-                <p class="mt-1 text-sm text-muted-foreground">Vérifiez les informations avant d'imprimer le reçu.</p>
+                <p class="mt-1 text-sm text-muted-foreground">Vérifiez les informations avant {{ enLigne ? 'de lancer le paiement' : "d'imprimer le reçu" }}.</p>
 
                 <div class="mt-3 space-y-1.5 rounded-[14px] border carte-douce bg-muted/30 p-3 text-sm">
                     <div class="flex justify-between">
@@ -700,20 +788,31 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </div>
                 </div>
 
+                <NumeroPaiement v-if="enLigne" v-model="telephonePaiement" class="mt-4" />
+
                 <div class="mt-4 flex items-center justify-end gap-2">
                     <Button variant="outline" @click="confirmationOuverte = false">
                         <X />
                         Fermer
                     </Button>
-                    <Button :disabled="enregistrement" @click="envoyer">
+                    <Button :disabled="enregistrement || !paiementComplet" @click="envoyer">
                         <Spinner v-if="enregistrement" />
                         <Check v-else />
-                        {{ enregistrement ? 'Enregistrement…' : 'Confirmer' }}
+                        {{ enregistrement ? 'Enregistrement…' : enLigne ? 'Lancer le paiement' : 'Confirmer' }}
                     </Button>
                 </div>
             </div>
         </div>
     </div>
+
+    <PaiementMobile
+        v-if="session.userId"
+        ref="suiviPaiements"
+        module="courrier"
+        :user-id="session.userId"
+        :impression-en-cours="enregistrement"
+        @imprimer="imprimerPaye"
+    />
 
     <div class="zone-impression hidden print:block">
         <CourrierRecu v-if="recu" :recu="recu" :partie="partieImpression" />

@@ -147,7 +147,7 @@ function touche(e: KeyboardEvent) {
                         <span class="shrink-0 text-[12.5px]" style="color: oklch(0.45 0 0)">{{ r.indice }}</span>
                     </button>
                 </template>
-                <div v-if="!plat.length" class="px-4 py-8 text-center text-sm" style="color: oklch(0.5 0 0)">Rien trouvé pour « {{ requete }} ».</div>
+                <div v-if="!plat.length" class="px-4 py-8 text-center text-sm" style="color: oklch(0.5 0 0)">Aucun résultat pour « {{ requete }} ».</div>
             </div>
             <div class="flex gap-4 border-t px-5 py-2.5 text-xs" style="border-color: oklch(0.94 0 0); color: oklch(0.5 0 0)">
                 <span>↑ ↓ naviguer</span><span>Entrée ouvrir</span><span>Échap fermer</span>

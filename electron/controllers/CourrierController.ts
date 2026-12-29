@@ -1,5 +1,6 @@
 import { CourrierService, type DemandeCourrier } from '../services/CourrierService';
 import { messageErreurNumerotation } from './NumeroOperationError';
+import { paiementBilletService } from '../services/PaiementBilletService';
 
 const service = new CourrierService();
 
@@ -27,6 +28,7 @@ export const CourrierController = {
     },
     confirmerImpression: (uuid: string) => {
         const ok = service.confirmerImpression(uuid);
+        if (ok) paiementBilletService.envoyerSiPayeEnLigne('courrier', uuid);
 
         return ok
             ? { ok: true as const }

@@ -11,4 +11,5 @@ export interface VenteDuJour {
     total: number;
     client: string | null;
     client_telephone?: string | null;
+    mode_paiement?: 'especes' | 'mobile_money';
 }

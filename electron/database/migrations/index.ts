@@ -793,4 +793,22 @@ export const migrations: { nom: string; sql: string }[] = [
                 ON clients(telephone) WHERE COALESCE(telephone, '') <> '';
         `,
     },
+    {
+        nom: '0027_billets_mobile_money',
+        sql: `
+            ALTER TABLE tickets ADD COLUMN mode_paiement TEXT NOT NULL DEFAULT 'especes';
+            ALTER TABLE tickets ADD COLUMN paiement_telephone TEXT;
+        `,
+    },
+    {
+        nom: '0028_bagages_courriers_mobile_money',
+        sql: `
+            ALTER TABLE bagages ADD COLUMN mode_paiement TEXT NOT NULL DEFAULT 'especes';
+            ALTER TABLE bagages ADD COLUMN paiement_telephone TEXT;
+            ALTER TABLE courriers ADD COLUMN mode_paiement TEXT NOT NULL DEFAULT 'especes';
+            ALTER TABLE courriers ADD COLUMN paiement_telephone TEXT;
+            ALTER TABLE courriers_internationaux ADD COLUMN mode_paiement TEXT NOT NULL DEFAULT 'especes';
+            ALTER TABLE courriers_internationaux ADD COLUMN paiement_telephone TEXT;
+        `,
+    },
 ];

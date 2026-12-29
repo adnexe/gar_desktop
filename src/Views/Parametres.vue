@@ -899,7 +899,7 @@ async function resetComplet() {
                     </div>
 
                     <p class="mt-3 text-xs text-muted-foreground">
-                        Valeur normale : papier 80mm, contenu 70mm, décalage 0mm. Si ça coupe à droite, baisse le contenu ou mets un décalage négatif.
+                        Valeur normale : papier 80mm, contenu 70mm, décalage 0mm. En cas de coupure à droite, réduisez la largeur du contenu ou appliquez un décalage négatif.
                     </p>
                 </div>
 
@@ -1176,7 +1176,7 @@ async function resetComplet() {
                         <div class="min-w-0">
                             <h2 class="text-base font-semibold">Synchronisation</h2>
                             <p class="mt-1 text-sm text-muted-foreground">
-                                Force l'envoi vers admin tout de suite au lieu d'attendre le déclenchement automatique — utile après une coupure réseau, ou pour vérifier que rien n'est bloqué.
+                                Lance la synchronisation immédiatement, sans attendre le déclenchement automatique (après une coupure réseau, par exemple).
                             </p>
                         </div>
                     </div>
@@ -1198,11 +1198,11 @@ async function resetComplet() {
                             <h2 class="text-base font-semibold">Envoi des ventes vers admin</h2>
                             <p class="mt-1 text-sm text-muted-foreground">
                                 <template v-if="synchro.active">
-                                    Actif : chaque vente remonte vers admin. Désactivez-le pour des tests ou une formation, afin que rien ne remonte.
+                                    Actif : chaque vente est synchronisée avec admin. À désactiver pour les tests ou la formation.
                                 </template>
                                 <template v-else>
                                     <strong class="text-destructive">Désactivé (mode test).</strong>
-                                    Rien ne remonte vers admin. Une fois les essais terminés : « Nettoyer les données de test » ci-dessus, puis réactivez.
+                                    Aucune synchronisation avec admin. Une fois les essais terminés : « Nettoyer les données de test » ci-dessus, puis réactivez.
                                 </template>
                             </p>
                         </div>
@@ -1245,7 +1245,7 @@ async function resetComplet() {
                                 </h2>
                                 <p class="mt-1 text-sm text-muted-foreground">
                                     <template v-if="montantRefuse > 0">
-                                        {{ formatMontantRefuse(montantRefuse) }} encaissés au guichet qu'admin ne voit pas.
+                                        {{ formatMontantRefuse(montantRefuse) }} encaissés au guichet et non synchronisés avec admin.
                                     </template>
                                     Corrigez la cause côté admin, puis relancez.
                                 </p>
@@ -1300,7 +1300,7 @@ async function resetComplet() {
                         <div class="min-w-0">
                             <h2 class="text-base font-semibold">Réinitialisation complète</h2>
                             <p class="mt-1 text-sm text-muted-foreground">
-                                Efface TOUT sur ce poste (configuration, licence, agents, catalogue, ventes...) et redemande le numéro de gare et de poste, comme à la première installation.
+                                Supprime TOUTES les données de ce poste (configuration, licence, agents, catalogue, ventes...) et redemande le numéro de gare et de poste, comme à la première installation.
                             </p>
                         </div>
                     </div>

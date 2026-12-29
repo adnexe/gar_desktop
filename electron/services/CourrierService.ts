@@ -16,6 +16,8 @@ export interface DemandeCourrier {
     destinataire: { nom: string; prenoms?: string | null; telephone: string };
     colis: LigneColis[];
     numeroCourrier?: string | null;
+    modePaiement?: 'especes' | 'mobile_money';
+    telephonePaiement?: string | null;
 }
 
 export class CourrierService {
@@ -49,6 +51,8 @@ export class CourrierService {
             prixExpedition: demande.prixExpedition,
             colis: demande.colis,
             numeroCourrier: demande.numeroCourrier,
+            modePaiement: demande.modePaiement,
+            telephonePaiement: demande.telephonePaiement,
         });
 
         return { ...courrier, created_at: formatDateHeure(courrier.created_at) };

@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { BriefcaseBusiness, ClipboardList, FileText, Package, Plus, Printer, Tag } from '@lucide/vue';
 import AppSidebarLayout from '@/Layouts/app/AppSidebarLayout.vue';
+import CarteKpi from '@/Components/CarteKpi.vue';
 import Icone from '@/Components/Icone.vue';
 import { useLiensProfonds } from '@/composables/useLiensProfonds';
 import BagageForm from '@/Components/bagage/BagageForm.vue';
@@ -34,6 +35,8 @@ import { useConfigStore } from '@/Stores/config';
 import { hauteurZoneImpressionMm } from '@/lib/impression';
 import { construireLienSuiviDepuisPoste } from '@/lib/suiviPublic';
 import { useSessionStore } from '@/Stores/session';
+import PaiementMobile from '@/Components/vente/PaiementMobile.vue';
+import { libelleModePaiement } from '@/types/paiement';
 import type { BagageDuJour } from '@/types/bagage';
 import { creerProtectionChargement, insererEnTeteSansDoublon } from '@/lib/listeTransactions';
 import { sommeMontants } from '@/lib/montant';
@@ -50,6 +53,7 @@ type RapportFinDeCaisseBagage = {
     valeur_totale: number;
     avec_ticket: number;
     sans_ticket: number;
+    mobile_money_total?: number;
     agents: string[];
 };
 
@@ -78,6 +82,23 @@ const valeurDuJour = computed(() => sommeMontants(bagages.value, (b) => b.valeur
 
 const dialogOuvert = ref(false);
 const bagageForm = ref<InstanceType<typeof BagageForm> | null>(null);
+
+// Payé en ligne : déjà chez la gare, pas dans la caisse.
+const mobileMoneyDuJour = computed(() => sommeMontants(bagages.value, (x) => (x.mode_paiement === 'mobile_money' ? x.montant : 0)));
+
+const paiements = ref<InstanceType<typeof PaiementMobile> | null>(null);
+const aImprimer = ref<string | null>(null);
+
+// La fenêtre de saisie fermée, la liste d'attente reprend ce qui s'y est lancé.
+watch(dialogOuvert, (ouvert) => {
+    if (!ouvert) paiements.value?.recharger();
+});
+
+/** Paiement vérifié : la fenêtre de saisie, qui sait imprimer, sort le reçu. */
+function imprimerPaye(uuid: string) {
+    aImprimer.value = uuid;
+    dialogOuvert.value = true;
+}
 
 async function charger() {
     const revision = protectionChargementBagages.commencer();
@@ -126,7 +147,10 @@ const lignesRapportFinDeCaisse = computed(() => rapportFinDeCaisse.value?.destin
 const detailsRapportFinDeCaisse = computed(() => {
     const r = rapportFinDeCaisse.value;
     if (!r) return [];
+    const enLigne = r.mobile_money_total ?? 0;
     return [
+        { libelle: 'Dont espèces', valeur: formatMontant(r.montant_total - enLigne) },
+        { libelle: 'Dont mobile money', valeur: formatMontant(enLigne) },
         { libelle: 'Avec ticket', valeur: String(r.avec_ticket) },
         { libelle: 'Sans ticket', valeur: String(r.sans_ticket) },
         { libelle: 'Valeur déclarée', valeur: formatMontant(r.valeur_totale) },
@@ -294,20 +318,23 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                 </div>
             </div>
 
-            <section class="grid gap-3.5" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
-                <div class="flex flex-col gap-3.5 rounded-[20px] border carte-douce bg-card px-[22px] py-5" style="border-color: oklch(0.9 0 0)">
-                    <div class="flex justify-between text-sm text-muted-foreground"><span>Bagages</span><span>{{ dateFiltre === aujourdhui() ? "aujourd'hui" : dateFiltre }}</span></div>
-                    <div class="flex items-baseline gap-2"><span class="text-[52px] font-bold leading-[1.05] tracking-[-0.02em]">{{ String(bagages.length).padStart(2, '0') }}</span></div>
-                </div>
-                <div class="flex flex-col gap-3.5 rounded-[20px] border carte-douce bg-card px-[22px] py-5" style="border-color: oklch(0.9 0 0)">
-                    <div class="flex justify-between text-sm text-muted-foreground"><span>Montant encaissé</span></div>
-                    <div class="flex items-baseline gap-2"><span class="text-[52px] font-bold leading-[1.05] tracking-[-0.02em]">{{ nombreFr(totalDuJour) }}</span><span class="text-sm text-muted-foreground">FCFA</span></div>
-                </div>
-                <div class="flex flex-col gap-3.5 rounded-[20px] border carte-douce bg-card px-[22px] py-5" style="border-color: oklch(0.9 0 0)">
-                    <div class="flex justify-between text-sm text-muted-foreground"><span>Valeur déclarée</span><span>non encaissée</span></div>
-                    <div class="flex items-baseline gap-2"><span class="text-[52px] font-bold leading-[1.05] tracking-[-0.02em]">{{ valeurCourte(valeurDuJour) }}</span><span class="text-sm text-muted-foreground">FCFA</span></div>
-                </div>
+            <section class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+                <CarteKpi compacte libelle="Bagages" :note="dateFiltre === aujourdhui() ? &quot;aujourd'hui&quot; : dateFiltre" :valeur="String(bagages.length).padStart(2, '0')" />
+                <CarteKpi compacte libelle="Montant encaissé" :valeur="nombreFr(totalDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Valeur déclarée" note="non encaissée" :valeur="valeurCourte(valeurDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Espèces" note="payé à la caisse" :valeur="nombreFr(totalDuJour - mobileMoneyDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Mobile money" note="payé en ligne" :valeur="nombreFr(mobileMoneyDuJour)" unite="FCFA" />
             </section>
+
+            <PaiementMobile
+                v-if="session.userId && !dialogOuvert"
+                ref="paiements"
+                liste
+                module="bagage"
+                :user-id="session.userId"
+                :impression-en-cours="false"
+                @imprimer="imprimerPaye"
+            />
 
             <div class="overflow-hidden rounded-[20px] border carte-douce bg-card" style="border-color: oklch(0.9 0 0)">
                 <div class="border-b px-5 py-4" style="border-color: oklch(0.93 0 0)">
@@ -318,15 +345,15 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                 </div>
 
                 <div class="overflow-x-auto">
-                    <div class="min-w-[780px]">
-                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 110px 1.4fr 1fr 1fr 120px 120px">
-                            <span>N° bagage</span><span>Client</span><span>Destination</span><span>Description</span><span class="text-right">Montant</span><span>Statut</span>
+                    <div class="min-w-[880px]">
+                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 100px 1.4fr 1fr 1fr 110px 110px 90px">
+                            <span>N° bagage</span><span>Client</span><span>Destination</span><span>Description</span><span class="text-right">Montant</span><span>Paiement</span><span>Statut</span>
                         </div>
                         <div
                             v-for="b in bagagesAffiches"
                             :key="b.uuid"
                             class="grid cursor-pointer items-center gap-4 border-t px-5 py-3.5 text-sm hover:bg-muted/50"
-                            style="grid-template-columns: 110px 1.4fr 1fr 1fr 120px 120px; border-color: oklch(0.93 0 0)"
+                            style="grid-template-columns: 100px 1.4fr 1fr 1fr 110px 110px 90px; border-color: oklch(0.93 0 0)"
                             title="Voir les détails"
                             @click="ouvrirDetails(b)"
                         >
@@ -338,6 +365,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                             <span class="truncate">{{ b.destination ?? '—' }}</span>
                             <span class="truncate">{{ b.description ?? '—' }}</span>
                             <span class="text-right font-mono text-[13px]">{{ nombreFr(b.montant) }} F</span>
+                            <span class="truncate text-[13px]">{{ libelleModePaiement(b.mode_paiement) }}</span>
                             <span><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px]"><span class="size-1.5 rounded-full" style="background: var(--etat-ok)" />Payé</span></span>
                         </div>
                         <div v-if="bagagesAffiches.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">{{ recherche ? 'Aucun bagage pour cette recherche.' : 'Aucun bagage pour cette date.' }}</div>
@@ -347,11 +375,11 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
         </div>
 
         <Dialog v-model:open="dialogOuvert">
-            <DialogContent class="flex max-h-[92vh] w-[92vw] max-w-4xl flex-col gap-0 overflow-y-auto p-0 sm:max-w-4xl">
-                <DialogHeader class="border-b bg-background px-6 py-4">
+            <DialogContent class="flex h-[90vh] w-[92vw] max-w-4xl flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+                <DialogHeader class="shrink-0 border-b bg-background px-6 py-4">
                     <DialogTitle class="flex items-center gap-2"><Package class="size-5" /> Enregistrer un bagage</DialogTitle>
                 </DialogHeader>
-                <BagageForm ref="bagageForm" @enregistre="onEnregistre" @fermer="dialogOuvert = false" />
+                <BagageForm ref="bagageForm" :a-imprimer="aImprimer" @imprime="aImprimer = null" @enregistre="onEnregistre" @fermer="dialogOuvert = false" />
             </DialogContent>
         </Dialog>
 
@@ -360,7 +388,7 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                 <DialogHeader>
                     <DialogTitle class="flex items-center gap-2"><ClipboardList class="size-5" /> Fin de caisse — {{ dateFiltre }}</DialogTitle>
                 </DialogHeader>
-                <p class="text-sm text-muted-foreground">{{ salutationFinDeCaisse }}, {{ session.nom }} ! Voici le récap 🧳</p>
+                <p class="text-sm text-muted-foreground">{{ salutationFinDeCaisse }}, {{ session.nom }} . Voici le récapitulatif.</p>
                 <Select v-model="voyageFinDeCaisseId">
                     <SelectTrigger class="w-full max-w-full [&>span]:truncate"><SelectValue placeholder="Tous les voyages" /></SelectTrigger>
                     <SelectContent class="max-w-[var(--reka-select-trigger-width)]">
@@ -398,6 +426,12 @@ const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(m) + 
                         </div>
                         <div class="flex items-center justify-between text-muted-foreground">
                             <span>Valeur déclarée totale</span><span>{{ formatMontant(rapportFinDeCaisse.valeur_totale) }}</span>
+                        </div>
+                        <div class="flex items-center justify-between text-muted-foreground">
+                            <span>Dont espèces</span><span class="font-medium text-foreground">{{ formatMontant(rapportFinDeCaisse.montant_total - (rapportFinDeCaisse.mobile_money_total ?? 0)) }}</span>
+                        </div>
+                        <div class="flex items-center justify-between text-muted-foreground">
+                            <span>Dont mobile money</span><span class="font-medium text-foreground">{{ formatMontant(rapportFinDeCaisse.mobile_money_total ?? 0) }}</span>
                         </div>
                         <div class="flex items-center justify-between font-semibold">
                             <span>{{ rapportFinDeCaisse.nombre_bagages }} bagage(s) au total</span>

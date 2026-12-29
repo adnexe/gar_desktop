@@ -1,5 +1,6 @@
 import { CourrierInternationalService, type DemandeCourrierInternational } from '../services/CourrierInternationalService';
 import { messageErreurNumerotation } from './NumeroOperationError';
+import { paiementBilletService } from '../services/PaiementBilletService';
 
 const service = new CourrierInternationalService();
 
@@ -29,6 +30,7 @@ export const CourrierInternationalController = {
     },
     confirmerImpression: (uuid: string) => {
         const ok = service.confirmerImpression(uuid);
+        if (ok) paiementBilletService.envoyerSiPayeEnLigne('courrier_international', uuid);
 
         return ok
             ? { ok: true as const }

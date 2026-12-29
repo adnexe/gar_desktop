@@ -21,7 +21,7 @@ export function useEntreesNavigation() {
         if (session.peutModule('courrier_international') && config.moduleActif('courrier_international')) guichet.push({ id: 'intl', titre: 'Courrier international', court: 'Inter.', route: 'courrier-international' });
 
         // Chacun verse ce qu'il a vendu.
-        if (session.agentId) guichet.push({ id: 'versement', titre: 'Versement', court: 'Versement', route: 'versement' });
+        if (session.agentId || session.role === 'super_admin') guichet.push({ id: 'versement', titre: 'Versement', court: 'Versement', route: 'versement' });
 
         const exploitation: EntreeNavigation[] = [];
         if (config.moduleActif('ticket')) {

@@ -9,6 +9,7 @@ import { nombreFr } from '@/lib/montant';
 import { useLiensProfonds } from '@/composables/useLiensProfonds';
 import ExporterVentesButton from '@/Components/ExporterVentesButton.vue';
 import RecupererVentesButton from '@/Components/RecupererVentesButton.vue';
+import PaiementMobile from '@/Components/vente/PaiementMobile.vue';
 import VenteForm from '@/Components/vente/VenteForm.vue';
 import FinDeCaisseRecu, { type RapportFinDeCaisse } from '@/Components/vente/FinDeCaisseRecu.vue';
 import { Badge } from '@/Components/ui/badge';
@@ -45,6 +46,8 @@ const session = useSessionStore();
 const villes = ref<Ville[]>([]);
 const dialogOuvert = ref(false);
 const venteForm = ref<InstanceType<typeof VenteForm> | null>(null);
+const paiements = ref<InstanceType<typeof PaiementMobile> | null>(null);
+const billetAImprimer = ref<string | null>(null);
 
 function ouvrirVente() {
     venteForm.value?.resetTout();
@@ -69,6 +72,7 @@ const ventesAffichees = computed(() => {
 });
 const totalDuJour = computed(() => ventesDuJour.value.reduce((total, vente) => total + vente.total, 0));
 const timbreDuJour = computed(() => ventesDuJour.value.reduce((total, vente) => total + vente.timbre, 0));
+const mobileMoneyDuJour = computed(() => ventesDuJour.value.reduce((total, vente) => total + (vente.mode_paiement === 'mobile_money' ? vente.total : 0), 0));
 const sourceTickets = ref('serveur');
 const recuperationLocaleDisponible = ref(false);
 async function lireRecuperationLocale(voyageId?: number | null) {
@@ -110,6 +114,17 @@ function onVendu(vente: VenteDuJour) {
 
 watch(dateFiltre, chargerVentes);
 watch(sourceTickets, chargerVentes);
+
+// La fenêtre de vente fermée, la liste d'attente reprend ce qui s'y est lancé.
+watch(dialogOuvert, (ouvert) => {
+    if (!ouvert) paiements.value?.recharger();
+});
+
+/** Paiement vérifié : la fenêtre de vente, qui sait imprimer, sort le billet. */
+function imprimerPaye(uuid: string) {
+    billetAImprimer.value = uuid;
+    dialogOuvert.value = true;
+}
 
 useLiensProfonds({
     charger: async () => {
@@ -208,11 +223,22 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 <span v-if="sourceTickets === 'local'" class="text-sm text-amber-700 dark:text-amber-300">Copie locale : les ventes non encore sauvegardées dans admin peuvent manquer.</span>
             </div>
 
-            <section class="grid gap-3.5" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
-                <CarteKpi libelle="Tickets" :note="dateFiltre === aujourdhui() ? &quot;aujourd'hui&quot; : dateFiltre" :valeur="String(ventesDuJour.length).padStart(2, '0')" />
-                <CarteKpi libelle="Montant total" note="prix + timbre" :valeur="nombreFr(totalDuJour)" unite="FCFA" />
-                <CarteKpi libelle="Timbre total" note="timbre fiscal" :valeur="nombreFr(timbreDuJour)" unite="FCFA" />
+            <section class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+                <CarteKpi compacte libelle="Tickets" :note="dateFiltre === aujourdhui() ? &quot;aujourd'hui&quot; : dateFiltre" :valeur="String(ventesDuJour.length).padStart(2, '0')" />
+                <CarteKpi compacte libelle="Montant total" note="prix + timbre" :valeur="nombreFr(totalDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Timbre total" note="timbre fiscal" :valeur="nombreFr(timbreDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Espèces" note="payé à la caisse" :valeur="nombreFr(totalDuJour - mobileMoneyDuJour)" unite="FCFA" />
+                <CarteKpi compacte libelle="Mobile money" note="payé en ligne" :valeur="nombreFr(mobileMoneyDuJour)" unite="FCFA" />
             </section>
+
+            <PaiementMobile
+                v-if="session.userId && !dialogOuvert"
+                ref="paiements"
+                liste
+                :user-id="session.userId"
+                :impression-en-cours="false"
+                @imprimer="imprimerPaye"
+            />
 
             <div class="overflow-hidden rounded-[20px] border carte-douce bg-card" style="border-color: oklch(0.9 0 0)">
                 <div class="border-b px-5 py-4" style="border-color: oklch(0.93 0 0)">
@@ -222,15 +248,15 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     </label>
                 </div>
                 <div class="overflow-x-auto">
-                    <div class="min-w-[900px]">
-                        <div class="grid gap-4 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 80px 120px 1.3fr 70px 1.1fr 100px 90px 100px 120px">
-                            <span>Heure</span><span>N° ticket</span><span>Trajet</span><span>Place</span><span>Client</span><span class="text-right">Prix</span><span class="text-right">Timbre</span><span class="text-right">Commission</span><span class="text-right">Total</span>
+                    <div class="min-w-[1060px]">
+                        <div class="grid gap-2.5 px-5 py-3 text-xs uppercase tracking-[0.06em] text-muted-foreground" style="grid-template-columns: 56px 104px minmax(150px,1.3fr) 52px minmax(110px,1fr) 80px 66px 96px 92px 104px">
+                            <span>Heure</span><span>N° ticket</span><span>Trajet</span><span>Place</span><span>Client</span><span class="text-right">Prix</span><span class="text-right">Timbre</span><span class="text-right">Commission</span><span class="text-right">Total</span><span>Paiement</span>
                         </div>
                         <div
                             v-for="vente in ventesAffichees"
                             :key="vente.uuid"
-                            class="grid items-center gap-4 border-t px-5 py-3.5 text-sm hover:bg-muted/50"
-                            style="grid-template-columns: 80px 120px 1.3fr 70px 1.1fr 100px 90px 100px 120px; border-color: oklch(0.93 0 0)"
+                            class="grid items-center gap-2.5 border-t px-5 py-3.5 text-sm hover:bg-muted/50"
+                            style="grid-template-columns: 56px 104px minmax(150px,1.3fr) 52px minmax(110px,1fr) 80px 66px 96px 92px 104px; border-color: oklch(0.93 0 0)"
                         >
                             <span class="font-mono text-[13px]">{{ vente.heure.slice(0, 5) }}</span>
                             <span class="font-mono text-[13px]">{{ vente.numero_ticket }}</span>
@@ -241,6 +267,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                             <span class="text-right font-mono text-[13px]">{{ nombreFr(vente.timbre) }} F</span>
                             <span class="text-right font-mono text-[13px]">{{ vente.commission > 0 ? nombreFr(vente.commission) + ' F' : '—' }}</span>
                             <span class="text-right font-mono text-[13px] font-semibold">{{ nombreFr(vente.total) }} F</span>
+                            <span class="truncate text-[13px]">{{ vente.mode_paiement === 'mobile_money' ? 'Mobile money' : 'Espèces' }}</span>
                         </div>
                         <div v-if="ventesAffichees.length === 0" class="px-5 py-12 text-center text-sm text-muted-foreground">{{ recherche ? 'Aucun résultat pour cette recherche.' : 'Aucune vente enregistrée pour cette date.' }}</div>
                     </div>
@@ -262,6 +289,8 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                 </DialogHeader>
 
                 <VenteForm
+                    :a-imprimer="billetAImprimer"
+                    @imprime="billetAImprimer = null"
                     ref="venteForm"
                     :agence-id="config.agence?.id ?? null"
                     :ville-depart-id="config.agence?.ville_id ?? null"
@@ -280,7 +309,7 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                     <DialogTitle class="flex items-center gap-2"><ClipboardList class="size-5" /> Fin de caisse — {{ dateFiltre }}</DialogTitle>
                 </DialogHeader>
 
-                <p class="text-sm text-muted-foreground">{{ salutationFinDeCaisse }}, {{ session.nom }} ! Voici le récap 🎟️</p>
+                <p class="text-sm text-muted-foreground">{{ salutationFinDeCaisse }}, {{ session.nom }} . Voici le récapitulatif.</p>
 
                 <Select v-model="voyageFinDeCaisseId">
                     <SelectTrigger class="w-full max-w-full [&>span]:truncate"><SelectValue placeholder="Tous les voyages" /></SelectTrigger>
@@ -335,9 +364,17 @@ const formatMontant = (montant: number) => new Intl.NumberFormat('fr-FR').format
                             <span>{{ rapportFinDeCaisse.nombre_tickets_total }} ticket(s) au total</span>
                             <span class="text-lg">{{ formatMontant(totalAnime) }}</span>
                         </div>
+                        <div class="flex items-center justify-between text-muted-foreground">
+                            <span>Dont espèces</span>
+                            <span class="font-medium text-foreground">{{ formatMontant(rapportFinDeCaisse.montant_total - (rapportFinDeCaisse.mobile_money_total ?? 0)) }}</span>
+                        </div>
+                        <div class="flex items-center justify-between text-muted-foreground">
+                            <span>Dont mobile money</span>
+                            <span class="font-medium text-foreground">{{ formatMontant(rapportFinDeCaisse.mobile_money_total ?? 0) }}</span>
+                        </div>
                         <div class="flex items-center justify-between font-semibold text-emerald-700 dark:text-emerald-400">
-                            <span>Net après déduction</span>
-                            <span class="text-lg">{{ formatMontant(rapportFinDeCaisse.montant_net_total) }}</span>
+                            <span>Net à remettre en espèces</span>
+                            <span class="text-lg">{{ formatMontant(rapportFinDeCaisse.montant_net_total - (rapportFinDeCaisse.mobile_money_total ?? 0)) }}</span>
                         </div>
                     </div>
                 </div>

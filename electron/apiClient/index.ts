@@ -162,3 +162,24 @@ export async function versementAdmin<T>(token: string, action: '' | 'situation' 
         throw new Error(message);
     }
 }
+
+/** Billet payé par le client en mobile money : admin réserve, encaisse et dit où en est le paiement. */
+export async function paiementBilletAdmin<T>(token: string, action: '' | 'statut' | 'annuler', payload: Record<string, unknown>): Promise<T> {
+    try {
+        const { data } = await postAdmin<T>(`/api/desktop/paiements-billets${action && `/${action}`}`, payload, {
+            timeout: 20000, maxRedirects: 0, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        });
+        return data;
+    } catch (error) {
+        const reponse = axios.isAxiosError(error) ? error.response : undefined;
+        const corps = reponse?.data as { message?: string; errors?: Record<string, string[]> } | undefined;
+        // « Introuvable » sur un paiement précis : admin ne l'a jamais reçu.
+        if (reponse?.status === 404 && action) throw new Error('INCONNU');
+        throw new Error(reponse?.status === 422 ? Object.values(corps?.errors ?? {})[0]?.[0] ?? 'Demande refusée par admin.'
+            : reponse?.status === 401 ? 'Actualisez la connexion avec admin depuis les paramètres, puis réessayez.'
+                : reponse?.status === 403 ? corps?.message || 'Votre compte ne permet pas de vendre depuis cette gare.'
+                    : reponse?.status === 404 ? 'Admin doit être mis à jour pour le mobile money.'
+                        : reponse?.status === 429 ? 'Trop de demandes. Patientez une minute.'
+                            : 'Admin ne répond pas. Vérifiez Internet, ou encaissez en espèces.');
+    }
+}

@@ -26,6 +26,8 @@ export interface DemandeCourrierInternational {
     destinataire: { nom: string; prenoms?: string | null; telephone: string };
     colis: LigneColisInternational[];
     numeroCourrier?: string | null;
+    modePaiement?: 'especes' | 'mobile_money';
+    telephonePaiement?: string | null;
 }
 
 export class CourrierInternationalService {
@@ -82,6 +84,8 @@ export class CourrierInternationalService {
             observation: demande.observation ?? null,
             colis: demande.colis,
             numeroCourrier: demande.numeroCourrier,
+            modePaiement: demande.modePaiement,
+            telephonePaiement: demande.telephonePaiement,
         });
 
         return { ...courrier, created_at: formatDateHeure(courrier.created_at) };
